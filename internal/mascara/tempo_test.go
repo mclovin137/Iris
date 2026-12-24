@@ -6,21 +6,27 @@ import (
 	"time"
 )
 
-// Texto feito para atrasar a máscara não pode segurar o pedido.
+// Texto feito para atrasar a máscara não pode custar o quadrado do tamanho. Compara o tempo de um texto
+// com o de outro quatro vezes maior: perto de 4 é linear, perto de 16 é quadrático. Não usa tempo
+// absoluto, que varia com a máquina.
 func TestTempoComTextoHostil(t *testing.T) {
-	const n = 50_000
-	for nome, s := range map[string]string{
-		"dígitos": strings.Repeat("1", n), "dígitos com espaço": strings.Repeat("1 ", n/2), "letras": strings.Repeat("a", n),
-		"pontos": strings.Repeat("a.", n/2), "arroba": strings.Repeat("a@", n/2), "hífens": strings.Repeat("token-", n/6),
-		"esquema": strings.Repeat("a:", n/2), "chaves": strings.Repeat("-----BEGIN PRIVATE KEY-----", n/27), "barra": strings.Repeat("a://b:", n/6),
-		"palavra e aspas": strings.Repeat("token=\"", n/7),
+	const n = 10_000
+	menor := func(s string) time.Duration {
+		m := time.Hour
+		for range 3 {
+			t0 := time.Now()
+			Texto(s)
+			m = min(m, time.Since(t0))
+		}
+		return m
+	}
+	for nome, pedaco := range map[string]string{
+		"dígitos": "1", "dígitos com espaço": "1 ", "letras": "a", "pontos": "a.", "arroba": "a@", "hífens": "token-",
+		"esquema": "a:", "chaves": "-----BEGIN PRIVATE KEY-----", "barra": "a://b:", "palavra e aspas": "token=\"",
 	} {
-		t0 := time.Now()
-		Texto(s)
-		if d := time.Since(t0); d > 2*time.Second {
-			t.Errorf("%s: %s", nome, d)
-		} else {
-			t.Log(nome, d)
+		k := n / len(pedaco)
+		if r := float64(menor(strings.Repeat(pedaco, 4*k))) / float64(menor(strings.Repeat(pedaco, k))); r > 10 {
+			t.Errorf("%s: texto 4 vezes maior custou %.1f vezes mais", nome, r)
 		}
 	}
 }

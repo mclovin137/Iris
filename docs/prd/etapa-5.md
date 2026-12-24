@@ -20,4 +20,4 @@
 | 6 | Texto apagado no fim, garantido pelo banco | `TestAtrasadoNaoGrava` | feito |
 | 7 | Idempotência | TestIdempotencia, TestJobsPelaAPI | feito |
 | 8 | Lote de 100 com suporte junto | `TestLoteNaoAtrasaSuporte` | feito |
-| 9 | Revisão de segurança independente (Neo) | Parecer no PR | **falta** |
+| 9 | Revisão de segurança independente (Neo) | Duas rodadas em 24/12/2026 | corrigido no PR 9; **falta conferir as últimas correções** |
