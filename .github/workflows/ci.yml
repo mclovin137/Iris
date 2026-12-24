@@ -1,0 +1,111 @@
+# CI completa: só no PR de virada de versão (dev → main) e em main. PRs para dev usam ci-rapida.yml.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_call:   # reutilizada pelo cd-production no mesmo SHA
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  code-review:
+    name: code-review
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exigir contrato e validação de código do projeto
+        run: |
+          test -s docs/rules.md
+          test -s docs/lib.md
+          test -s docs/verificacao.md
+          test -x scripts/ci/code-review.sh
+          scripts/ci/code-review.sh
+
+  security-review:
+    name: security-review
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exigir verificação de segurança específica do projeto
+        run: |
+          test -x scripts/ci/security-review.sh
+          scripts/ci/security-review.sh
+      - name: Verificar segredos no histórico
+        run: test -s .gitleaks.toml
+      - name: Executar Gitleaks no histórico
+        run: >-
+          docker run --rm
+          --network none -v "$PWD:/repo:ro"
+          ghcr.io/gitleaks/gitleaks:v8.30.1
+          detect --source=/repo --config=/repo/.gitleaks.toml --redact --verbose
+
+  test-review:
+    name: test-review
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Só em projeto com .nvmrc (stack node): --test-coverage-lines exige Node >= 22.8 e o runner pode trazer menor.
+      - name: Node do projeto
+        if: hashFiles('.nvmrc') != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Exigir testes do projeto
+        run: |
+          test -x scripts/ci/test-review.sh
+          scripts/ci/test-review.sh
+      # Informativo: imprime complexidade, duplicação e cobertura no resumo do job; não reprova o job nem o gate.
+      # Só roda com testes verdes (sem if:). Dependências fixadas por hash em scripts/ci/requisitos-metricas.txt.
+      - name: Métricas de qualidade (informativo)
+        continue-on-error: true
+        timeout-minutes: 40
+        run: |
+          python3 -I -m venv "$RUNNER_TEMP/metricas" \
+            && "$RUNNER_TEMP/metricas/bin/pip" install --require-hashes --only-binary :all: -r scripts/ci/requisitos-metricas.txt \
+            && "$RUNNER_TEMP/metricas/bin/python" scripts/ci/metricas-qualidade.py \
+            || { echo "::warning::métricas de qualidade indisponíveis (ver log do passo)"; exit 1; }
+
+  architecture-review:
+    name: architecture-review
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exigir verificação arquitetural específica da stack
+        run: |
+          test -x scripts/ci/architecture-review.sh
+          scripts/ci/architecture-review.sh
+
+  gate:
+    name: gate
+    if: ${{ always() }}
+    needs: [code-review, security-review, test-review, architecture-review]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Exigir todos os checks
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 scripts/ci/verificar-gate.py code-review security-review test-review architecture-review
