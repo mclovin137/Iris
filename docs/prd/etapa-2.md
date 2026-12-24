@@ -19,4 +19,4 @@
 | 5 | Mascarar CPF, CNPJ, e-mail, telefone, cartão, CEP e chaves | TestTexto, TestSegredosDoPuckIA | feito |
 | 6 | Proibido não sai: configuração, rota, corpo e conexão | TestProibidoNuncaTemExterno, TestCorpoPorTipoDeSaida, TestInternoNaoAlcancaEnderecoPublico | feito |
 | 7 | Texto fora de log, banco, métrica e trace | `TestTextoNuncaApareceNoLogNemNoRegistro` | feito |
-| 8 | Revisão de segurança independente (Neo) | Parecer no PR | **falta** |
+| 8 | Revisão de segurança independente (Neo) | Duas rodadas em 24/12/2026 | corrigido no PR 9; **falta conferir as últimas correções** |
