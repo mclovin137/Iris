@@ -9,6 +9,7 @@ import (
 
 	"github.com/mclovin137/Iris/internal/job"
 	"github.com/mclovin137/Iris/internal/proxy"
+	"github.com/mclovin137/Iris/internal/registro"
 )
 
 // tempoEscrita solta quem parou de ler sem fechar a conexão.
@@ -68,6 +69,11 @@ func (s *saidaHTTP) Fim(erro error) error {
 }
 
 func (s *Servidor) conversa(w http.ResponseWriter, r *http.Request) {
+	soltar, ok := s.memoria.reservar(w, r, maxCorpo)
+	if !ok {
+		return
+	}
+	defer soltar()
 	b, ok := corpo(w, r, maxCorpo)
 	if !ok {
 		return
@@ -95,6 +101,11 @@ func (s *Servidor) conversa(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Servidor) criarJob(w http.ResponseWriter, r *http.Request) {
+	soltar, ok := s.memoria.reservar(w, r, maxCorpoJob)
+	if !ok {
+		return
+	}
+	defer soltar()
 	b, ok := corpo(w, r, maxCorpoJob)
 	if !ok {
 		return
@@ -125,7 +136,7 @@ func (s *Servidor) criarJob(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(x.Esquema) > 0 {
 		if _, err := job.Validador(x.Esquema); err != nil {
-			falhar(w, 400, "esquema_invalido", "esquema não é um JSON Schema válido")
+			falhar(w, 400, "esquema_invalido", err.Error())
 			return
 		}
 	}
@@ -157,6 +168,15 @@ func (s *Servidor) enfileirar(w http.ResponseWriter, r *http.Request, nome strin
 		falhar(w, 409, "idempotencia_em_conflito", err.Error())
 		return
 	}
+	if errors.Is(err, job.ErrEntrada) {
+		falhar(w, 400, "caractere_invalido", err.Error())
+		return
+	}
+	if errors.Is(err, job.ErrLotado) {
+		w.Header().Set("Retry-After", "60")
+		falhar(w, 429, "jobs_demais", err.Error())
+		return
+	}
 	if err != nil {
 		traduzir(w, "", err)
 		return
@@ -173,7 +193,12 @@ func (s *Servidor) verJob(w http.ResponseWriter, r *http.Request) {
 		falhar(w, 503, "jobs_exigem_banco", "jobs precisam do PostgreSQL configurado")
 		return
 	}
-	x, err := s.Jobs.Ver(r.Context(), cliente(r).Nome, r.PathValue("id"))
+	id := r.PathValue("id")
+	if !registro.IDValido(id) {
+		falhar(w, 404, "job_nao_encontrado", job.ErrAusente.Error())
+		return
+	}
+	x, err := s.Jobs.Ver(r.Context(), cliente(r).Nome, id)
 	if errors.Is(err, job.ErrAusente) {
 		falhar(w, 404, "job_nao_encontrado", err.Error())
 		return

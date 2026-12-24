@@ -90,9 +90,9 @@ func (s *Servico) Atender(ctx context.Context, cli acesso.Cliente, p *Pedido, o 
 			Inicio: inicio, Origem: o.Origem, Tentativas: []registro.Tentativa{}}}
 	total, cancelar := context.WithDeadline(ctx, inicio.Add(pf.PrazoTotal.D()))
 	defer cancelar()
-	r, err := a.rodar(ctx, total)
-	a.fechar(ctx, reserva)
-	return r, err
+	// Em defer: nem um pânico deixa a cota presa.
+	defer a.fechar(ctx, reserva)
+	return a.rodar(ctx, total)
 }
 
 type atendimento struct {
@@ -144,7 +144,7 @@ func (a *atendimento) rodar(ctx, total context.Context) (Resumo, error) {
 	d := rota.Decidir(a.cfg, a.nome, a.s.Entrada(a.cfg, a.p, a.maxSaida, a.o.Conversa))
 	a.ch.Canario = d.Canario
 	aberta, feitas, err := a.s.Executor.abrir(total, plano{cfg: a.cfg, perfil: a.pf, cadeia: d.Cadeia, fluxo: a.p.Fluxo,
-		limite: limite, corpo: a.corpo, validar: a.o.Validar})
+		limite: limite, corpo: a.corpo, validar: a.o.Validar, tokens: a.p.Tokens})
 	a.ch.Tentativas = feitas
 	for _, r := range d.Removidos {
 		a.ch.Tentativas = append(a.ch.Tentativas, registro.Tentativa{Modelo: r.Modelo, Resultado: "removido:" + r.Motivo})
@@ -378,11 +378,12 @@ func (a *atendimento) fechar(ctx context.Context, reserva *acesso.Reserva) {
 		entrada, saida := a.p.Tokens, a.letras/3+1
 		c.Uso.Entrada, c.Uso.Saida, c.TokensEstimados = &entrada, &saida, true
 	}
-	var tokens int64
-	for _, n := range []*int{c.Uso.Entrada, c.Uso.Saida, c.Uso.CacheLeitura} {
-		if n != nil {
-			tokens += int64(*n)
-		}
+	tokens := int64(c.Uso.Total())
+	for _, t := range c.Tentativas {
+		tokens += int64(t.Tokens)
+	}
+	if c.Resultado == "" {
+		c.Resultado = registro.Falhou
 	}
 	if usou && !c.TokensEstimados {
 		c.CustoUSD, c.CustoSituacao = a.s.Precos.Calcular(c.Modelo, c.Uso, c.Inicio)

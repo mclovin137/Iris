@@ -8,9 +8,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mclovin137/Iris/internal/registro"
@@ -28,6 +30,10 @@ var (
 	ErrAusente = errors.New("job não encontrado")
 	// ErrConflito: mesma chave de idempotência com outro pedido.
 	ErrConflito = errors.New("chave de idempotência já usada com outro pedido")
+	// ErrLotado: o cliente já tem jobs demais esperando. O texto fica no banco até terminar.
+	ErrLotado = errors.New("há jobs demais na fila deste cliente")
+	// ErrEntrada: JSON válido que o banco não representa (caractere nulo, meio par substituto, número enorme).
+	ErrEntrada = errors.New("o pedido tem um caractere ou número que não pode ser guardado")
 	// ErrPerdeuPosse: outro trabalhador assumiu; este não pode gravar.
 	ErrPerdeuPosse = errors.New("a posse do job mudou")
 )
@@ -56,6 +62,7 @@ type Situacao struct {
 	Resultado   *string    `json:"resultado"`
 	// ResultadoExpirado avisa que o texto já saiu da memória.
 	ResultadoExpirado bool `json:"resultado_expirado,omitempty"`
+	posse             int64
 }
 
 // Novo descreve um job a criar.
@@ -68,6 +75,12 @@ type Novo struct {
 
 // Fila tem as transições. Toda gravação de trabalhador confere a posse.
 type Fila struct{ DB *pgxpool.Pool }
+
+// Teto por cliente, só de jobs ativos.
+const (
+	MaxAtivos      = 200
+	MaxBytesAtivos = 20 << 20
+)
 
 // Criar é idempotente por cliente e chave; repetido devolve o mesmo ID.
 func (f *Fila) Criar(ctx context.Context, n Novo) (id string, repetido bool, err error) {
@@ -86,10 +99,37 @@ func (f *Fila) Criar(ctx context.Context, n Novo) (id string, repetido bool, err
 		webhook = "pendente"
 	}
 	id = registro.NovoID()
-	r, err := f.DB.Exec(ctx, `INSERT INTO job (id, cliente, perfil, max_tentativas, entrada, esquema, idempotencia, entrada_hash, webhook)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (cliente, idempotencia) DO NOTHING`,
-		id, n.Cliente, n.Perfil, n.MaxTentativas, n.Entrada, nulo(n.Esquema), chave, hash, webhook)
-	if err != nil || r.RowsAffected() == 1 {
+	var criou bool
+	err = pgx.BeginFunc(ctx, f.DB, func(tx pgx.Tx) error {
+		// Uma criação por vez por cliente, para o teto valer com pedidos simultâneos.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7312, hashtext($1))`, n.Cliente); err != nil {
+			return err
+		}
+		if chave != nil {
+			var existe bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM job WHERE cliente = $1 AND idempotencia = $2)`, n.Cliente, *chave).Scan(&existe); err != nil || existe {
+				return err
+			}
+		}
+		var ativos, bytes int64
+		if err := tx.QueryRow(ctx, `SELECT count(*), coalesce(sum(tamanho), 0) FROM job
+			WHERE cliente = $1 AND situacao IN ('fila', 'executando')`, n.Cliente).Scan(&ativos, &bytes); err != nil {
+			return err
+		}
+		tamanho := int64(len(n.Entrada) + len(n.Esquema))
+		if ativos >= MaxAtivos || bytes+tamanho > MaxBytesAtivos {
+			return ErrLotado
+		}
+		criou = true
+		_, err := tx.Exec(ctx, `INSERT INTO job (id, cliente, perfil, max_tentativas, entrada, esquema, idempotencia, entrada_hash, webhook, tamanho)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+			id, n.Cliente, n.Perfil, n.MaxTentativas, n.Entrada, nulo(n.Esquema), chave, hash, webhook, tamanho)
+		return err
+	})
+	if pg := (*pgconn.PgError)(nil); errors.As(err, &pg) && strings.HasPrefix(pg.Code, "22") {
+		return "", false, ErrEntrada
+	}
+	if err != nil || criou {
 		return id, false, err
 	}
 	var antigo *string
@@ -184,8 +224,8 @@ func (f *Fila) EncerrarVencidos(ctx context.Context) (int64, error) {
 func (f *Fila) Ver(ctx context.Context, cliente, id string) (Situacao, error) {
 	var s Situacao
 	err := f.DB.QueryRow(ctx, `SELECT id, perfil, situacao, tentativas, modelo, coalesce(chamada_id, ''), degradado, motivo, webhook,
-		criado_em, terminado_em FROM job WHERE id = $1 AND cliente = $2`, id, cliente).
-		Scan(&s.ID, &s.Perfil, &s.Situacao, &s.Tentativas, &s.Modelo, &s.ChamadaID, &s.Degradado, &s.Motivo, &s.Webhook, &s.CriadoEm, &s.TerminadoEm)
+		criado_em, terminado_em, posse FROM job WHERE id = $1 AND cliente = $2`, id, cliente).
+		Scan(&s.ID, &s.Perfil, &s.Situacao, &s.Tentativas, &s.Modelo, &s.ChamadaID, &s.Degradado, &s.Motivo, &s.Webhook, &s.CriadoEm, &s.TerminadoEm, &s.posse)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, ErrAusente
 	}

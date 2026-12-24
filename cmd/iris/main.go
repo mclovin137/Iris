@@ -188,7 +188,7 @@ func criarChave(ctx context.Context, amb ambiente, cfg *perfil.Config, repo *ban
 	}
 	ent := job.NovoEntregador([]byte(amb.SegredoWebhook), func() []string { return cfg.HostsWebhook }, amb.WebhookInterno)
 	if c.Webhook != "" {
-		if len(amb.SegredoWebhook) < 32 {
+		if len(amb.SegredoWebhook) < job.MinSegredo {
 			return errors.New("defina IRIS_SEGREDO_WEBHOOK com pelo menos 32 caracteres")
 		}
 		if err := ent.Conferir(c.Webhook); err != nil {

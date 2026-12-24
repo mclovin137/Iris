@@ -38,6 +38,8 @@ type plano struct {
 	fluxo   bool
 	corpo   func(modelo string) ([]byte, error)
 	validar func(string) error
+	// tokens é a estimativa de entrada, cobrada de quem foi chamado e não respondeu.
+	tokens int
 	// limite é o instante em que o cliente precisa do primeiro conteúdo.
 	limite time.Time
 }
@@ -73,6 +75,7 @@ func (x *Executor) abrir(ctx context.Context, p plano) (*aberta, []registro.Tent
 		segunda   <-chan time.Time
 		chegada   = make(chan retorno, len(cands))
 		cancelar  = map[string]context.CancelFunc{}
+		abertas   = map[string]time.Time{}
 	)
 	iniciar := func() bool {
 		c, ok := rota.Proximo(cands, est, time.Now(), rota.PoliticaPadrao)
@@ -88,7 +91,7 @@ func (x *Executor) abrir(ctx context.Context, p plano) (*aberta, []registro.Tent
 			prazo = sobra // o próximo já começa em paralelo; não é preciso derrubar este
 		}
 		propria, parar := context.WithCancel(ctx)
-		cancelar[c.Modelo] = parar
+		cancelar[c.Modelo], abertas[c.Modelo] = parar, time.Now()
 		go func() {
 			t := time.Now()
 			a, err := x.tentar(propria, p, c, prazo)
@@ -105,6 +108,11 @@ func (x *Executor) abrir(ctx context.Context, p plano) (*aberta, []registro.Tent
 			if m != venceu {
 				parar()
 			}
+		}
+		// Quem foi cancelado no meio pode ter gasto a entrada: conta na cota.
+		for m, desde := range abertas {
+			feitas = append(feitas, registro.Tentativa{Modelo: m, Resultado: registro.Cancelado,
+				DuracaoMS: time.Since(desde).Milliseconds(), Tokens: p.tokens})
 		}
 		if n := emVoo; n > 0 {
 			go func() {
@@ -127,6 +135,7 @@ func (x *Executor) abrir(ctx context.Context, p plano) (*aberta, []registro.Tent
 			iniciar()
 		case r := <-chegada:
 			emVoo--
+			delete(abertas, r.c.Modelo)
 			if r.err == nil {
 				feitas = append(feitas, registro.Tentativa{Modelo: r.c.Modelo, Resultado: registro.OK, DuracaoMS: r.ms})
 				sair(r.c.Modelo)
@@ -138,7 +147,7 @@ func (x *Executor) abrir(ctx context.Context, p plano) (*aberta, []registro.Tent
 			if tipo == provedor.Recusado {
 				recusados++
 			}
-			feitas = append(feitas, registro.Tentativa{Modelo: r.c.Modelo, Resultado: tipo, DuracaoMS: r.ms})
+			feitas = append(feitas, registro.Tentativa{Modelo: r.c.Modelo, Resultado: tipo, DuracaoMS: r.ms, Tokens: gasto(r.err, p.tokens)})
 			if emVoo == 0 {
 				iniciar()
 			}
@@ -149,6 +158,23 @@ func (x *Executor) abrir(ctx context.Context, p plano) (*aberta, []registro.Tent
 		return nil, feitas, ErrRecusado
 	}
 	return nil, feitas, ErrSemModelo
+}
+
+// gasto estima os tokens de uma tentativa perdida. Recusa antes de gerar (429, 5xx, 400) não gasta.
+func gasto(err error, entrada int) int {
+	var e *provedor.Erro
+	switch tipo := tipoDe(err); tipo {
+	case provedor.Vazio, Invalido:
+		if errors.As(err, &e) {
+			if n := e.Uso.Total(); n > 0 {
+				return n
+			}
+		}
+		return entrada
+	case provedor.Tempo, provedor.Interrompido:
+		return entrada
+	}
+	return 0
 }
 
 func tipoDe(err error) string {
@@ -212,8 +238,11 @@ func (x *Executor) tentar(pai context.Context, p plano, c rota.Candidato, prazo 
 		}
 	} else {
 		a.inteira, err = x.Provedores.Inteira(ctx, prov, corpo)
-		if err == nil && p.validar != nil && p.validar(a.inteira.Texto) != nil {
-			err = &provedor.Erro{Tipo: Invalido, Status: 200}
+		if err == nil && p.validar != nil {
+			liberar() // a conferência usa só a CPU daqui; a vaga do provedor já pode servir a outro
+			if p.validar(a.inteira.Texto) != nil {
+				err = &provedor.Erro{Tipo: Invalido, Status: 200, Uso: a.inteira.Uso}
+			}
 		}
 	}
 	if err != nil {
@@ -246,7 +275,8 @@ func (x *Executor) julgar(modelo string, err error, clienteSaiu bool) {
 		x.Disjuntores.Neutro(modelo)
 	case errors.As(err, &e) && e.Tipo == provedor.Cota:
 		x.Disjuntores.Pausar(modelo, e.Esperar)
-	case errors.As(err, &e) && (e.Tipo == provedor.Recusado || e.Tipo == Invalido):
+	case errors.As(err, &e) && (e.Tipo == provedor.Recusado || e.Tipo == provedor.Vazio || e.Tipo == Invalido):
+		// Dependem do pedido: um cliente não pode tirar o modelo da rota dos outros.
 		x.Disjuntores.Neutro(modelo)
 	default:
 		x.Disjuntores.Falha(modelo)
@@ -262,7 +292,7 @@ func ateConteudo(f *provedor.Fluxo) ([]provedor.Evento, error) {
 	for len(es) < maxAntes {
 		e, err := f.Proximo()
 		if errors.Is(err, io.EOF) {
-			return nil, &provedor.Erro{Tipo: provedor.Vazio, Status: 200}
+			return nil, &provedor.Erro{Tipo: provedor.Vazio, Status: 200, Uso: f.Uso}
 		}
 		if err != nil {
 			return nil, err

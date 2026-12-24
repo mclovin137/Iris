@@ -20,16 +20,21 @@ type item struct {
 
 // Cache tem limite de itens e descarta o usado há mais tempo.
 type Cache struct {
-	Max   int
-	Agora func() time.Time
+	Max int
+	// MaxBytes limita a soma dos textos e vetores.
+	MaxBytes int
+	Agora    func() time.Time
 
 	mu    sync.Mutex
 	ordem *list.List
 	m     map[string]*list.Element
+	bytes int
 }
 
-func Novo(limite int) *Cache {
-	return &Cache{Max: limite, Agora: time.Now, ordem: list.New(), m: map[string]*list.Element{}}
+func (i *item) tamanho() int { return len(i.chave) + len(i.grupo) + 4*len(i.vetor) + len(i.texto) }
+
+func Novo(limite, maxBytes int) *Cache {
+	return &Cache{Max: limite, MaxBytes: maxBytes, Agora: time.Now, ordem: list.New(), m: map[string]*list.Element{}}
 }
 
 // Chave separa por cliente, perfil e versão: um sistema nunca lê a resposta de outro.
@@ -82,14 +87,17 @@ func (c *Cache) Guardar(chave, grupo string, vetor []float32, texto string, por 
 	if e, ok := c.m[chave]; ok {
 		c.tirar(e)
 	}
-	c.m[chave] = c.ordem.PushFront(&item{chave, grupo, vetor, texto, c.Agora().Add(por)})
-	for c.ordem.Len() > c.Max {
+	novo := &item{chave, grupo, vetor, texto, c.Agora().Add(por)}
+	c.m[chave] = c.ordem.PushFront(novo)
+	c.bytes += novo.tamanho()
+	for c.ordem.Len() > c.Max || c.bytes > c.MaxBytes {
 		c.tirar(c.ordem.Back())
 	}
 }
 
 func (c *Cache) tirar(e *list.Element) {
 	c.ordem.Remove(e)
+	c.bytes -= e.Value.(*item).tamanho()
 	delete(c.m, e.Value.(*item).chave)
 }
 

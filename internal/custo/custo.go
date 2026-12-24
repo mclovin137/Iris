@@ -31,6 +31,17 @@ type Uso struct {
 	CacheEscrita *int `json:"cache_escrita"`
 }
 
+// Total soma o que foi informado.
+func (u Uso) Total() int {
+	t := 0
+	for _, n := range []*int{u.Entrada, u.Saida, u.CacheLeitura} {
+		if n != nil {
+			t += *n
+		}
+	}
+	return t
+}
+
 type Preco struct {
 	Input      *float64 `yaml:"input"`
 	Output     *float64 `yaml:"output"`

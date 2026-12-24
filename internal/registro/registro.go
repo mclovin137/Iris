@@ -25,6 +25,8 @@ type Tentativa struct {
 	Modelo    string `json:"modelo"`
 	Resultado string `json:"resultado"`
 	DuracaoMS int64  `json:"duracao_ms"`
+	// Tokens gastos por uma tentativa que não serviu; entram na cota, não no custo.
+	Tokens int `json:"tokens,omitempty"`
 }
 
 type Chamada struct {

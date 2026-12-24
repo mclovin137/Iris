@@ -9,11 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/jsonschema-go/jsonschema"
-
 	"github.com/mclovin137/Iris/internal/acesso"
 	"github.com/mclovin137/Iris/internal/perfil"
 	"github.com/mclovin137/Iris/internal/proxy"
+	"github.com/mclovin137/Iris/internal/resiliencia"
 )
 
 // Clientes busca o cadastro atual: chave revogada para o job também.
@@ -38,7 +37,15 @@ type Trabalhadores struct {
 
 	mu         sync.Mutex
 	porPerfil  map[string]int
-	resultados map[string]guardado
+	resultados map[posseDe]guardado
+	bytes      int
+	entregas   sync.WaitGroup
+	filas      *resiliencia.Filas
+}
+
+type posseDe struct {
+	id    string
+	posse int64
 }
 
 type guardado struct {
@@ -49,6 +56,9 @@ type guardado struct {
 const (
 	guardaResultado = time.Hour
 	maxResultados   = 1000
+	maxBytesTexto   = 16 << 20
+
+	entregasPorCliente = 4
 )
 
 // RecuoPadrao vai de 10 s a 10 min.
@@ -56,6 +66,9 @@ func RecuoPadrao(n int) time.Duration { return min(10*time.Second<<min(n-1, 10),
 
 // Rodar bloqueia até o contexto acabar e os jobs em andamento serem devolvidos.
 func (t *Trabalhadores) Rodar(ctx context.Context) {
+	t.mu.Lock()
+	t.porPerfil, t.resultados, t.filas = map[string]int{}, map[posseDe]guardado{}, resiliencia.NovasFilas(1000)
+	t.mu.Unlock()
 	var wg sync.WaitGroup
 	for range t.N {
 		wg.Go(func() { t.lacar(ctx) })
@@ -78,6 +91,7 @@ func (t *Trabalhadores) Rodar(ctx context.Context) {
 		}
 	})
 	wg.Wait()
+	t.entregas.Wait()
 }
 
 func (t *Trabalhadores) lacar(ctx context.Context) {
@@ -108,9 +122,6 @@ func (t *Trabalhadores) contar(p string, n int) {
 func (t *Trabalhadores) assumir(ctx context.Context) (*Job, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.porPerfil == nil {
-		t.porPerfil, t.resultados = map[string]int{}, map[string]guardado{}
-	}
 	var cheios []string
 	for nome, p := range t.Vigia.Atual().Perfis {
 		if p.Simultaneos > 0 && t.porPerfil[nome] >= p.Simultaneos {
@@ -134,9 +145,10 @@ type fim struct {
 	semVez bool
 }
 
+// processar executa e, se houver webhook, deixa a entrega para outra goroutine: um destino lento não
+// segura o trabalhador nem a vaga do perfil.
 func (t *Trabalhadores) processar(pai context.Context, j *Job) {
 	ctx, cancelar := context.WithCancelCause(pai)
-	defer cancelar(nil)
 	go t.renovar(ctx, cancelar, j)
 
 	cli, err := t.Clientes.ClientePorNome(ctx, j.Cliente)
@@ -144,37 +156,53 @@ func (t *Trabalhadores) processar(pai context.Context, j *Job) {
 	if err == nil {
 		f = t.executar(ctx, cli, j)
 	}
-	// Gravações finais não podem morrer com o desligamento.
-	grava, soltar := context.WithTimeout(context.WithoutCancel(pai), 5*time.Second)
-	defer soltar()
+	terminou := f.motivo == "" || f.definitivo || j.Tentativas >= j.Max
+	if !errors.Is(context.Cause(ctx), ErrPerdeuPosse) && pai.Err() == nil && !f.semVez && terminou && cli.Webhook != "" {
+		t.entregas.Go(func() {
+			defer cancelar(nil)
+			t.finalizar(pai, ctx, cli, j, f, t.entregar(ctx, cli, j, f))
+		})
+		return
+	}
+	defer cancelar(nil)
 	switch {
 	case errors.Is(context.Cause(ctx), ErrPerdeuPosse):
-		return
 	case pai.Err() != nil:
-		t.avisar(j, t.Fila.Devolver(grava, j, 0))
-		return
+		t.gravar(pai, j, func(c context.Context) error { return t.Fila.Devolver(c, j, 0) })
 	case f.semVez:
-		t.avisar(j, t.Fila.Devolver(grava, j, t.EsperaCota))
-		return
-	case f.motivo != "" && !f.definitivo && j.Tentativas < j.Max:
-		t.avisar(j, t.Fila.Adiar(grava, j, t.Recuo(j.Tentativas), f.motivo))
-		return
+		t.gravar(pai, j, func(c context.Context) error { return t.Fila.Devolver(c, j, t.EsperaCota) })
+	case !terminou:
+		t.gravar(pai, j, func(c context.Context) error { return t.Fila.Adiar(c, j, t.Recuo(j.Tentativas), f.motivo) })
+	default:
+		t.finalizar(pai, ctx, cli, j, f, "sem_webhook")
 	}
-	// Última tentativa: a reserva do perfil ainda vale como resposta degradada.
-	falhou := f.motivo != "" && !f.resumo.Degradado
-	webhook := t.entregar(ctx, cli, j, f, falhou)
-	if pai.Err() != nil && webhook != "entregue" && webhook != "sem_webhook" {
-		t.avisar(j, t.Fila.Devolver(grava, j, 0))
-		return
+}
+
+// falhou: na última tentativa, a reserva do perfil ainda vale como resposta degradada.
+func (f fim) falhou() bool { return f.motivo != "" && !f.resumo.Degradado }
+
+func (t *Trabalhadores) finalizar(pai, ctx context.Context, cli acesso.Cliente, j *Job, f fim, webhook string) {
+	switch {
+	case errors.Is(context.Cause(ctx), ErrPerdeuPosse):
+	case pai.Err() != nil && webhook == "falhou":
+		t.gravar(pai, j, func(c context.Context) error { return t.Fila.Devolver(c, j, 0) })
+	case f.falhou():
+		t.gravar(pai, j, func(c context.Context) error { return t.Fila.Falhar(c, j, f.motivo, webhook) })
+	default:
+		// Antes de Concluir, para o GET nunca ver "concluído" sem o texto. A posse na chave impede que um
+		// trabalhador atrasado troque o texto do atual.
+		t.guardar(j, f.resumo.Texto)
+		t.gravar(pai, j, func(c context.Context) error {
+			return t.Fila.Concluir(c, j, f.resumo.ID, f.resumo.Modelo, f.resumo.Degradado, webhook)
+		})
 	}
-	final, soltarFinal := context.WithTimeout(context.WithoutCancel(pai), 5*time.Second)
-	defer soltarFinal()
-	if falhou {
-		t.avisar(j, t.Fila.Falhar(final, j, f.motivo, webhook))
-		return
-	}
-	t.guardar(j.ID, f.resumo.Texto)
-	t.avisar(j, t.Fila.Concluir(final, j, f.resumo.ID, f.resumo.Modelo, f.resumo.Degradado, webhook))
+}
+
+// gravar usa prazo próprio: a gravação final não pode morrer com o desligamento.
+func (t *Trabalhadores) gravar(pai context.Context, j *Job, fn func(context.Context) error) {
+	c, soltar := context.WithTimeout(context.WithoutCancel(pai), 5*time.Second)
+	defer soltar()
+	t.avisar(j, fn(c))
 }
 
 func (t *Trabalhadores) avisar(j *Job, err error) {
@@ -252,10 +280,8 @@ type aviso struct {
 	JSON      json.RawMessage `json:"resultado_json,omitempty"`
 }
 
-func (t *Trabalhadores) entregar(ctx context.Context, cli acesso.Cliente, j *Job, f fim, falhou bool) string {
-	if cli.Webhook == "" {
-		return "sem_webhook"
-	}
+func (t *Trabalhadores) entregar(ctx context.Context, cli acesso.Cliente, j *Job, f fim) string {
+	falhou := f.falhou()
 	a := aviso{ID: j.ID, Perfil: j.Perfil, Situacao: Falhou, Motivo: f.motivo}
 	if !falhou {
 		a = aviso{ID: j.ID, Perfil: j.Perfil, Situacao: Concluido, Degradado: f.resumo.Degradado, Modelo: f.resumo.Modelo,
@@ -272,6 +298,12 @@ func (t *Trabalhadores) entregar(ctx context.Context, cli acesso.Cliente, j *Job
 	if err := t.Fila.Renovar(ctx, j, t.Posse); err != nil {
 		return "falhou"
 	}
+	// Cada cliente tem poucas entregas ao mesmo tempo; o destino lento de um não atrasa os outros.
+	sair, err := t.filas.Entrar(ctx, j.Cliente, entregasPorCliente, 0)
+	if err != nil {
+		return "falhou"
+	}
+	defer sair()
 	if err := t.Entregador.Entregar(ctx, j.Cliente, cli.Webhook, corpo); err != nil {
 		slog.Warn("webhook não entregue", "job", j.ID, "cliente", j.Cliente)
 		return "falhou"
@@ -279,16 +311,22 @@ func (t *Trabalhadores) entregar(ctx context.Context, cli acesso.Cliente, j *Job
 	return "entregue"
 }
 
-func (t *Trabalhadores) guardar(id, texto string) {
+func (t *Trabalhadores) guardar(j *Job, texto string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if len(t.resultados) >= maxResultados {
-		for k := range t.resultados {
-			delete(t.resultados, k)
+	for k := range t.resultados {
+		if len(t.resultados) < maxResultados && t.bytes+len(texto) <= maxBytesTexto {
 			break
 		}
+		t.tirar(k)
 	}
-	t.resultados[id] = guardado{texto, time.Now().Add(guardaResultado)}
+	t.resultados[posseDe{j.ID, j.Posse}] = guardado{texto, time.Now().Add(guardaResultado)}
+	t.bytes += len(texto)
+}
+
+func (t *Trabalhadores) tirar(k posseDe) {
+	t.bytes -= len(t.resultados[k].texto)
+	delete(t.resultados, k)
 }
 
 func (t *Trabalhadores) esquecer() {
@@ -296,7 +334,7 @@ func (t *Trabalhadores) esquecer() {
 	defer t.mu.Unlock()
 	for k, v := range t.resultados {
 		if time.Now().After(v.ate) {
-			delete(t.resultados, k)
+			t.tirar(k)
 		}
 	}
 }
@@ -308,7 +346,7 @@ func (t *Trabalhadores) Ver(ctx context.Context, cliente, id string) (Situacao, 
 		return s, err
 	}
 	t.mu.Lock()
-	g, ok := t.resultados[id]
+	g, ok := t.resultados[posseDe{id, s.posse}]
 	t.mu.Unlock()
 	if ok && time.Now().Before(g.ate) {
 		s.Resultado = &g.texto
@@ -316,25 +354,6 @@ func (t *Trabalhadores) Ver(ctx context.Context, cliente, id string) (Situacao, 
 		s.ResultadoExpirado = true
 	}
 	return s, nil
-}
-
-// Validador compila um JSON Schema. Referência externa não é buscada.
-func Validador(esquema json.RawMessage) (func(string) error, error) {
-	var s jsonschema.Schema
-	if err := json.Unmarshal(esquema, &s); err != nil {
-		return nil, err
-	}
-	r, err := s.Resolve(nil)
-	if err != nil {
-		return nil, err
-	}
-	return func(texto string) error {
-		var v any
-		if err := json.Unmarshal(limpar(texto), &v); err != nil {
-			return err
-		}
-		return r.Validate(v)
-	}, nil
 }
 
 // limpar tira a cerca de Markdown que alguns modelos põem em volta do JSON.

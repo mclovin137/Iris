@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -39,19 +40,27 @@ func compilar(ps ...string) []*regexp.Regexp {
 	return r
 }
 
+// Estes padrões não usam \b: "cpf52998224725" também precisa ser visto. A borda é conferida em trocar.
 var (
-	reEmail = regexp.MustCompile(`(?i)[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+`)
-	// CNPJ alfanumérico: 12 posições com letra ou dígito e 2 dígitos verificadores.
-	reCNPJ   = regexp.MustCompile(`(?i)\b[0-9a-z]{2}\.?[0-9a-z]{3}\.?[0-9a-z]{3}/?[0-9a-z]{4}-?[0-9]{2}\b`)
-	reCPF    = regexp.MustCompile(`\b\d{3}[. ]?\d{3}[. ]?\d{3}[-. ]?\d{2}\b`)
-	reCartao = regexp.MustCompile(`\b\d(?:[ -]?\d){12,18}\b`)
-	reFone   = regexp.MustCompile(`(?:\+?55[ .-]?)?(?:\(\d{2}\)|\b\d{2})[ .-]?(?:9[ .]?\d{4}|[2-5]\d{3})[ .-]?\d{4}\b`)
-	reCEP    = regexp.MustCompile(`\b\d{5}-\d{3}\b`)
+	reEmail    = regexp.MustCompile(`[\p{L}0-9._%+-]+@[\p{L}0-9-]+(?:\.[\p{L}0-9-]+)+`)
+	reCNPJ     = regexp.MustCompile(`\d{2}[. ]?\d{3}[. ]?\d{3} ?[/ ]? ?\d{4} ?[- ]? ?\d{2}`)
+	reCNPJNovo = regexp.MustCompile(`(?i)[0-9a-z]{2}\.?[0-9a-z]{3}\.?[0-9a-z]{3}/?[0-9a-z]{4}-?[0-9]{2}`)
+	reCPF      = regexp.MustCompile(`\d{3}[. -]?\d{3}[. -]?\d{3} ?[-./ ]? ?\d{2}`)
+	reCartao   = regexp.MustCompile(`\d(?:[ .-]?\d){12,18}`)
+	reFone     = regexp.MustCompile(`(?:\+?55[ .-]?)?(?:\(\d{2}\)|\d{2})[ .-]?(?:9[ .]?\d{4}|[2-5]\d{3})[ .-]?\d{4}`)
+	reCEP      = regexp.MustCompile(`\d{5}-\d{3}`)
+	// Além dos padrões do Puck IA: senha em português e chave da Groq.
+	extras = compilar(`(?i)senha["']?\s*(?:=|:)\s*(?:"[^"]*"|'[^']*'|\S+)`, `gsk_[A-Za-z0-9]{16,}`)
+	// Espaços e traços que parecem comuns, mas são outros caracteres.
+	parecidos = strings.NewReplacer("\u00a0", " ", "\u202f", " ", "\u2007", " ", "\u2009", " ", "\u200b", "", "\ufeff", "",
+		"\u2010", "-", "\u2011", "-", "\u2012", "-", "\u2013", "-", "\u2014", "-", "\u2212", "-")
 )
 
 // Segredos remove só credenciais e caminhos pessoais.
-func Segredos(s string) string {
-	for _, r := range segredos {
+func Segredos(s string) string { return trocarTodos(s, segredos) }
+
+func trocarTodos(s string, rs []*regexp.Regexp) string {
+	for _, r := range rs {
 		s = r.ReplaceAllLiteralString(s, redigido)
 	}
 	return s
@@ -59,25 +68,92 @@ func Segredos(s string) string {
 
 // Texto remove credenciais e dados pessoais brasileiros.
 func Texto(s string) string {
-	s = Segredos(s)
+	s = trocarTodos(Segredos(parecidos.Replace(s)), extras)
 	s = reEmail.ReplaceAllLiteralString(s, "[email]")
-	s = trocar(s, reCNPJ, "[cnpj]", cnpjValido)
-	s = trocar(s, reCartao, "[cartao]", luhn)
-	s = trocar(s, reCPF, "[cpf]", func(v string) bool {
+	s = trocar(s, reCNPJ, "[cnpj]", ehDigito, func(v string) bool { return cnpjValido(digitos(v)) })
+	s = trocar(s, reCNPJNovo, "[cnpj]", ehLetraOuDigito, cnpjValido)
+	s = trocarAte(s, reCartao, "[cartao]", ehDigito, ateCartao)
+	s = trocar(s, reCPF, "[cpf]", ehDigito, func(v string) bool {
 		// Com pontuação de CPF, mascara mesmo se o dígito não fechar: pode ser erro de digitação.
-		return strings.Count(v, ".") == 2 || cpfValido(digitos(v))
+		return strings.Count(v, ".") >= 2 || cpfValido(digitos(v))
 	})
-	s = reFone.ReplaceAllLiteralString(s, "[telefone]")
-	return reCEP.ReplaceAllLiteralString(s, "[cep]")
+	s = trocar(s, reFone, "[telefone]", ehDigito, func(string) bool { return true })
+	return trocar(s, reCEP, "[cep]", ehDigito, func(string) bool { return true })
 }
 
-func trocar(s string, r *regexp.Regexp, por string, vale func(string) bool) string {
-	return r.ReplaceAllStringFunc(s, func(v string) string {
-		if vale(v) {
-			return por
+func ehDigito(c byte) bool { return c >= '0' && c <= '9' }
+
+func ehLetraOuDigito(c byte) bool { return ehDigito(c) || c|0x20 >= 'a' && c|0x20 <= 'z' }
+
+// Todo achado cabe em maxAchado bytes; a busca anda em janelas, para o custo não crescer com o quadrado
+// do texto quando há muitos candidatos recusados.
+const (
+	maxAchado = 64
+	janela    = 512
+)
+
+// trocar aceita só o achado que não continua para os lados; recusado, procura de novo adiante.
+func trocar(s string, r *regexp.Regexp, por string, continua func(byte) bool, vale func(string) bool) string {
+	return trocarAte(s, r, por, continua, func(s string, i, f int) int {
+		if (f < len(s) && continua(s[f])) || !vale(s[i:f]) {
+			return 0
 		}
-		return v
+		return f
 	})
+}
+
+// ateCartao devolve o fim do cartão. O padrão pode engolir a validade ou o CVV que vem depois, então
+// tenta do maior para o menor, sempre terminando fora de uma sequência de dígitos.
+func ateCartao(s string, i, f int) int {
+	d := digitos(s[i:f])
+	for n := len(d); n >= 13; f-- {
+		if !ehDigito(s[f-1]) {
+			continue
+		}
+		if (f == len(s) || !ehDigito(s[f])) && luhn(d[:n]) {
+			return f
+		}
+		n--
+	}
+	return 0
+}
+
+// trocarAte deixa ate decidir onde o achado termina; 0 recusa.
+func trocarAte(s string, r *regexp.Regexp, por string, continua func(byte) bool, ate func(s string, i, f int) int) string {
+	var b strings.Builder
+	copiado, de := 0, 0
+	for de < len(s) {
+		fim := min(de+janela, len(s))
+		m := r.FindStringIndex(s[de:fim])
+		if m == nil {
+			if fim == len(s) {
+				break
+			}
+			de = fim - maxAchado
+			continue
+		}
+		i, f := de+m[0], de+m[1]
+		if i > de && fim < len(s) && f > fim-maxAchado {
+			de = i // pode continuar depois da janela: olha de novo a partir dele
+			continue
+		}
+		if i > 0 && continua(s[i-1]) {
+			for de = i; de < len(s) && continua(s[de]); de++ {
+			}
+			continue
+		}
+		if f = ate(s, i, f); f == 0 {
+			de = i + 1
+			continue
+		}
+		b.WriteString(s[copiado:i])
+		b.WriteString(por)
+		copiado, de = f, f
+	}
+	if copiado == 0 {
+		return s
+	}
+	return b.String() + s[copiado:]
 }
 
 func digitos(s string) string {
@@ -129,8 +205,9 @@ func cnpjValido(s string) bool {
 	return true
 }
 
-func luhn(s string) bool {
-	d, soma := digitos(s), 0
+// luhn espera só dígitos.
+func luhn(d string) bool {
+	soma := 0
 	for i := range len(d) {
 		x := int(d[len(d)-1-i] - '0')
 		if i%2 == 1 {
@@ -143,14 +220,27 @@ func luhn(s string) bool {
 	return soma%10 == 0
 }
 
-// Mensagens mascara todo texto dentro do JSON de messages. Falha fecha: se não der para ler, erro.
-func Mensagens(bruto json.RawMessage) (json.RawMessage, error) {
+// JSON mascara todo texto dentro de um valor, inclusive os nomes dos campos. Se não der para ler, erro.
+func JSON(bruto json.RawMessage) (json.RawMessage, error) { return mascarar(bruto, andador{}) }
+
+// Esquema faz o mesmo em ferramentas e JSON Schema, onde "maximum": 2147483647 não é um telefone.
+func Esquema(bruto json.RawMessage) (json.RawMessage, error) {
+	return mascarar(bruto, andador{esquema: true})
+}
+
+func mascarar(bruto json.RawMessage, a andador) (json.RawMessage, error) {
 	v, err := decodificar(bruto)
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(andar(v, ""))
+	return json.Marshal(a.andar(v, ""))
 }
+
+type andador struct{ esquema bool }
+
+// limites são as palavras do JSON Schema que só aceitam número.
+var limites = map[string]bool{"maximum": true, "minimum": true, "exclusiveMaximum": true, "exclusiveMinimum": true, "multipleOf": true,
+	"maxLength": true, "minLength": true, "maxItems": true, "minItems": true, "maxProperties": true, "minProperties": true}
 
 func decodificar(b []byte) (any, error) {
 	d := json.NewDecoder(bytes.NewReader(b))
@@ -165,7 +255,7 @@ var reProtocolo = regexp.MustCompile(`^[a-z_]{1,20}$`)
 // estrutura são campos de protocolo: mudar o valor quebra o pedido.
 var estrutura = map[string]bool{"role": true, "type": true}
 
-func andar(v any, campo string) any {
+func (a andador) andar(v any, campo string) any {
 	switch x := v.(type) {
 	case string:
 		if estrutura[campo] && reProtocolo.MatchString(x) {
@@ -174,27 +264,40 @@ func andar(v any, campo string) any {
 		// Argumentos de ferramenta são JSON dentro de texto e precisam continuar válidos.
 		if campo == "arguments" {
 			if dentro, err := decodificar([]byte(x)); err == nil {
-				if b, err := json.Marshal(andar(dentro, "")); err == nil {
+				if b, err := json.Marshal(andador{}.andar(dentro, "")); err == nil {
 					return string(b)
 				}
 			}
 		}
 		return Texto(x)
 	case json.Number:
+		if a.esquema && limites[campo] {
+			return x
+		}
 		if t := Texto(x.String()); t != x.String() {
 			return t
 		}
 		return x
 	case []any:
 		for i := range x {
-			x[i] = andar(x[i], "")
+			x[i] = a.andar(x[i], "")
 		}
 		return x
 	case map[string]any:
-		for k := range x {
-			x[k] = andar(x[k], k)
+		r := make(map[string]any, len(x))
+		usados := map[string]int{} // por nome-base: muitas chaves podem virar o mesmo marcador
+		for k, v := range x {
+			nome := Texto(k)
+			if nome != k {
+				usados[nome]++
+				nome += "_" + strconv.Itoa(usados[nome])
+			}
+			for _, existe := x[nome]; existe && nome != k; _, existe = x[nome] {
+				nome += "_"
+			}
+			r[nome] = a.andar(v, k)
 		}
-		return x
+		return r
 	}
 	return v
 }
