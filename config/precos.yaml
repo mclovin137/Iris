@@ -1,0 +1,20 @@
+# Custo equivalente pela tabela pública. NÃO é cobrança: nos níveis gratuitos nada é cobrado.
+# A chave é o id do modelo em iris.yaml. Preços em USD por milhão de tokens. Modelo sem preço fica
+# sem valor no painel, nunca zero. O formato é o do config/precos.yaml do Puck IA.
+version: 1
+moeda: USD
+unidade: por_milhao_tokens
+tabelas:
+  - id: precos-2026-12-24
+    vigente_desde: 2026-12-24
+    conferido_em: 2026-12-24
+    fontes:
+      groq: https://klymentiev.com/blog/groq-pricing
+      gemini: https://getaight.ai/blog/gemini-api-pricing/
+    modelos:
+      gpt-oss-groq: {input: 0.075, output: 0.30, cache_read: 0.037}
+      gemini-lite: {input: 0.30, output: 2.50, cache_read: 0.03}
+      qwen-local: {input: 0, output: 0, cache_read: 0}
+      codigo-local: {input: 0, output: 0, cache_read: 0}
+    fora_da_tabela:
+      gemma-nuvem: a Cloudflare cobra em neurons; preço por token não conferido

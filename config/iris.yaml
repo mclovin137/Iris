@@ -1,0 +1,88 @@
+# Configuração da versão hospedada (VM, sem GPU). Mudar um perfil é um PR neste repositório.
+# A Íris relê este arquivo a cada 2 s; arquivo inválido é recusado e o anterior continua valendo.
+# Nomes de modelo conferidos em 24/12/2026; a verificação diária avisa se algum sumir.
+versao: 1
+hosts_webhook: []
+
+provedores:
+  workers-ai:
+    url: https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1
+    chave_env: CLOUDFLARE_API_TOKEN
+  gemini:
+    url: https://generativelanguage.googleapis.com/v1beta/openai
+    chave_env: GEMINI_API_KEY
+  groq:
+    url: https://api.groq.com/openai/v1
+    chave_env: GROQ_API_KEY
+  # Na VM não há Ollama: os perfis que proíbem saída respondem com a reserva.
+  ollama:
+    url: http://127.0.0.1:11434/v1
+    simultaneos: 1
+
+modelos:
+  gemma-nuvem: {provedor: workers-ai, nome: "@cf/google/gemma-4-26b-a4b-it", janela: 32000}
+  gemini-lite: {provedor: gemini, nome: gemini-3.5-flash-lite, janela: 100000}
+  gpt-oss-groq: {provedor: groq, nome: openai/gpt-oss-20b, janela: 8000}
+  qwen-local: {provedor: ollama, nome: "qwen2.5:7b", janela: 8192}
+
+perfis:
+  suporte:
+    prazo_total: 20s
+    prazo_primeiro_token: 1500ms
+    segunda_tentativa: 600ms
+    saida_de_dados: mascarada
+    cadeia: [gemma-nuvem, gemini-lite, gpt-oss-groq]
+    max_saida: 600
+    prioridade: 10
+    reserva:
+      tipo: mensagem
+      texto: Não consegui responder agora. Vou chamar um atendente para continuar com você.
+    cotas:
+      padrao: {pedidos_minuto: 60, tokens_mes: 6000000}
+
+  # Bastidores do Horatio (guardrails e roteador): a resposta é JSON, então a reserva é erro, não texto.
+  decisao:
+    prazo_total: 8s
+    segunda_tentativa: 2s
+    saida_de_dados: mascarada
+    cadeia: [gemma-nuvem, gemini-lite, gpt-oss-groq]
+    max_saida: 400
+    prioridade: 10
+    reserva: {tipo: erro}
+    cotas:
+      padrao: {pedidos_minuto: 180, tokens_mes: 6000000}
+
+  classificacao:
+    prazo_total: 3s
+    saida_de_dados: proibida
+    cadeia: [qwen-local]
+    max_saida: 50
+    prioridade: 5
+    reserva:
+      tipo: palavras_chave
+      texto: outros
+      regras:
+        - {contem: [entrega, atraso, rastreio, encomenda], resposta: entrega}
+        - {contem: [boleto, fatura, cobrança, pagamento], resposta: financeiro}
+        - {contem: [senha, acesso, login], resposta: acesso}
+
+  relatorio:
+    prazo_total: 3m
+    somente_job: true
+    saida_de_dados: mascarada
+    cadeia: [gemini-lite, gemma-nuvem]
+    max_saida: 2000
+    simultaneos: 1
+    reserva:
+      tipo: mensagem
+      texto: Resumo indisponível. Os números estão na tabela.
+    cotas:
+      padrao: {pedidos_minuto: 30, tokens_mes: 3000000}
+
+  revisao:
+    prazo_total: 60s
+    saida_de_dados: proibida
+    cadeia: [qwen-local]
+    max_saida: 1200
+    simultaneos: 1
+    reserva: {tipo: job}
