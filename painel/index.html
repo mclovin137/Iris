@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pt-BR" data-tema="1">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Painel da Íris</title>
+  <link rel="stylesheet" href="design/tokens.css">
+  <link rel="stylesheet" href="design/base.css">
+  <link rel="stylesheet" href="design/animacoes.css">
+  <link rel="stylesheet" href="design/componentes.css">
+  <link rel="stylesheet" href="painel.css">
+  <script src="painel.js" defer></script>
+</head>
+<body>
+  <main class="painel">
+    <header class="painel__topo">
+      <h1>Íris</h1>
+      <p id="versao" class="painel__suave"></p>
+      <form id="filtro" class="painel__acoes" hidden>
+        <label class="campo"><span class="campo__rotulo">Período</span>
+          <select id="dias" class="campo__entrada">
+            <option value="1">Último dia</option>
+            <option value="7" selected>7 dias</option>
+            <option value="30">30 dias</option>
+            <option value="90">90 dias</option>
+          </select>
+        </label>
+        <button class="btn" type="submit">Atualizar</button>
+        <button class="btn btn--secundario" type="button" id="sair">Sair</button>
+      </form>
+    </header>
+
+    <form id="entrada" class="cartao painel__entrada">
+      <div class="campo" id="campo-chave">
+        <label class="campo__rotulo" for="chave">Chave de operação</label>
+        <input class="campo__entrada" id="chave" type="password" autocomplete="off" required aria-describedby="ajuda-chave erro-chave">
+        <p class="campo__ajuda" id="ajuda-chave">Crie com <code>iris chave criar -cliente painel -tipo operacao</code>. Ela fica só nesta aba.</p>
+        <p class="campo__erro" id="erro-chave" role="alert"></p>
+      </div>
+      <button class="btn" type="submit">Abrir painel</button>
+    </form>
+
+    <div id="conteudo" hidden>
+      <p id="aviso" class="painel__aviso" role="status" hidden></p>
+      <section aria-labelledby="t-melhor">
+        <h2 id="t-melhor">Qual modelo atende melhor cada perfil</h2>
+        <div id="vereditos" class="painel__grade"></div>
+      </section>
+      <section aria-labelledby="t-uso">
+        <h2 id="t-uso">Uso por perfil e modelo</h2>
+        <div class="tabela-wrap" tabindex="0" role="region" aria-labelledby="t-uso">
+          <table class="tabela"><thead><tr>
+            <th scope="col">Perfil</th><th scope="col">Modelo</th><th scope="col">Pedidos</th><th scope="col">Sucesso</th>
+            <th scope="col">1º texto p95</th><th scope="col">Total p95</th><th scope="col">Tokens</th>
+            <th scope="col">Custo equivalente</th><th scope="col">Aprovação</th>
+          </tr></thead><tbody id="uso"></tbody></table>
+        </div>
+        <p class="painel__suave">Custo equivalente é o preço de tabela, não uma cobrança. Traço significa sem dado.</p>
+      </section>
+      <section aria-labelledby="t-modelos">
+        <h2 id="t-modelos">Modelos agora</h2>
+        <div class="tabela-wrap" tabindex="0" role="region" aria-labelledby="t-modelos">
+          <table class="tabela"><thead><tr>
+            <th scope="col">Modelo</th><th scope="col">Provedor</th><th scope="col">Situação</th><th scope="col">Onde roda</th>
+          </tr></thead><tbody id="modelos"></tbody></table>
+        </div>
+      </section>
+      <section aria-labelledby="t-filas">
+        <h2 id="t-filas">Filas e jobs</h2>
+        <div class="tabela-wrap" tabindex="0" role="region" aria-labelledby="t-filas">
+          <table class="tabela"><thead><tr>
+            <th scope="col">Fila</th><th scope="col">Em uso</th><th scope="col">Esperando</th>
+          </tr></thead><tbody id="filas"></tbody></table>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

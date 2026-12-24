@@ -1,0 +1,40 @@
+# Íris e PostgreSQL na VM. As proteções vêm do gateway do Puck: sem privilégios, limite de memória e
+# log rotativo. A porta fica em 127.0.0.1; quem publica é o túnel ou o proxy com HTTPS da VM.
+name: iris
+x-protecao: &protecao
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: {max-size: "5m", max-file: "2"}
+services:
+  iris:
+    <<: *protecao
+    build: .
+    image: iris:local
+    ports: ["127.0.0.1:8088:8088"]
+    env_file: .env
+    environment:
+      IRIS_BANCO_URL: postgres://iris:${IRIS_BANCO_SENHA:?defina no .env}@banco:5432/iris?sslmode=disable
+    volumes: ["./config:/config:ro"]
+    depends_on:
+      banco: {condition: service_healthy}
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 256m
+    stop_grace_period: 40s
+  banco:
+    <<: *protecao
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: iris
+      POSTGRES_DB: iris
+      POSTGRES_PASSWORD: ${IRIS_BANCO_SENHA:?defina no .env}
+    volumes: ["dados:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U iris"]
+      interval: 5s
+      retries: 10
+    mem_limit: 512m
+volumes:
+  dados:

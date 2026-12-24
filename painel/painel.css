@@ -1,0 +1,14 @@
+/* Só tokens do padrão visual do Puck. */
+.painel { max-width: var(--largura-conteudo); margin: 0 auto; padding: var(--espaco-5) var(--espaco-4) var(--espaco-7); display: grid; gap: var(--espaco-6); }
+.painel > *, .painel section { min-width: 0; }
+.painel__topo { display: flex; flex-wrap: wrap; align-items: end; gap: var(--espaco-3) var(--espaco-4); }
+.painel__topo h1, .painel__topo p { margin: 0; }
+.painel__acoes { display: flex; flex-wrap: wrap; align-items: end; gap: var(--espaco-3); margin-left: auto; }
+.painel__acoes[hidden], #conteudo[hidden], #entrada[hidden] { display: none; }
+.painel__entrada { max-width: 32rem; gap: var(--espaco-4); }
+.painel__suave { color: var(--cor-texto-suave); font-size: var(--texto-sm); }
+.painel__grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: var(--espaco-4); }
+.painel__aviso { padding: var(--espaco-3) var(--espaco-4); border: 1px solid var(--cor-aviso); border-radius: var(--raio-md); color: var(--cor-aviso); }
+#conteudo { display: grid; gap: var(--espaco-6); }
+.painel .tabela td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.painel .status { white-space: nowrap; }
