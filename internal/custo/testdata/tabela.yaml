@@ -1,0 +1,18 @@
+version: 1
+moeda: USD
+unidade: por_milhao_tokens
+tabelas:
+  - id: t2
+    vigente_desde: 2026-12-01
+    conferido_em: 2026-12-01
+    fontes: {a: b}
+    modelos:
+      completo: {input: 2, output: 10, cache_read: 0.2, cache_write: 2.5}
+      promocao: {input: 1, output: 1, valido_ate: 2026-12-10}
+    fora_da_tabela: {fora: motivo}
+  - id: t1
+    vigente_desde: 2026-11-01
+    conferido_em: 2026-11-01
+    fontes: {a: b}
+    modelos:
+      completo: {input: 4, output: 20, cache_read: 0.4, cache_write: null}

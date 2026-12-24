@@ -1,0 +1,43 @@
+# Configuração do computador do dono, com Ollama. Substitui o gateway LiteLLM do Puck.
+# somente_local recusa qualquer provedor fora desta máquina.
+# O /v1 do Ollama não recebe o tamanho da janela: suba-o com OLLAMA_CONTEXT_LENGTH=8192.
+versao: 1
+somente_local: true
+perfis_obrigatorios: [puck/local]
+
+provedores:
+  ollama:
+    url: http://127.0.0.1:11434/v1
+    simultaneos: 1
+
+modelos:
+  codigo-local: {provedor: ollama, nome: "qwen2.5-coder:7b", janela: 8192}
+  qwen-local: {provedor: ollama, nome: "qwen2.5:7b", janela: 8192}
+
+perfis:
+  desenvolvimento:
+    apelidos: [puck/local, puck/leve]
+    prazo_total: 10m
+    saida_de_dados: proibida
+    cadeia: [codigo-local]
+    max_saida: 4000
+    reserva: {tipo: erro}
+
+  suporte:
+    prazo_total: 60s
+    prazo_primeiro_token: 20s
+    saida_de_dados: proibida
+    cadeia: [qwen-local]
+    max_saida: 1000
+    prioridade: 10
+    reserva:
+      tipo: mensagem
+      texto: Não consegui responder agora. Vou chamar um atendente para continuar com você.
+
+  decisao:
+    prazo_total: 60s
+    saida_de_dados: proibida
+    cadeia: [qwen-local]
+    max_saida: 400
+    prioridade: 10
+    reserva: {tipo: erro}

@@ -1,0 +1,31 @@
+# Demonstração sem chave alguma. Suba antes o provedor falso: iris falso
+versao: 1
+provedores:
+  falso: {url: "http://127.0.0.1:9999/v1", simultaneos: 200}
+modelos:
+  bom: {provedor: falso, nome: falso-bom, janela: 8000}
+  fora: {provedor: falso, nome: falso-500, janela: 8000}
+  vazio: {provedor: falso, nome: falso-vazio, janela: 8000}
+  travado: {provedor: falso, nome: falso-travado, janela: 8000}
+perfis:
+  suporte:
+    prazo_total: 20s
+    prazo_primeiro_token: 1500ms
+    saida_de_dados: proibida
+    cadeia: [bom]
+    max_saida: 500
+    prioridade: 10
+    reserva: {tipo: mensagem, texto: Vou chamar um atendente.}
+  troca:
+    prazo_total: 5s
+    prazo_primeiro_token: 1500ms
+    saida_de_dados: proibida
+    cadeia: [vazio, travado, bom]
+    max_saida: 500
+    reserva: {tipo: mensagem, texto: Vou chamar um atendente.}
+  degradado:
+    prazo_total: 2s
+    saida_de_dados: proibida
+    cadeia: [fora]
+    max_saida: 500
+    reserva: {tipo: mensagem, texto: Vou chamar um atendente.}
