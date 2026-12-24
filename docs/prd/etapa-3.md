@@ -16,5 +16,5 @@
 | 2 | Avaliação ligada ao modelo e à versão | `TestAvaliacao` | feito |
 | 3 | Custo pela tabela datada | `TestCustosDoPuckIA` | feito |
 | 4 | Métricas do Prometheus | `TestTextoNuncaApareceNoLogNemNoRegistro` | feito |
-| 5 | Provedor `iris` no Horatio | PR no repositório do Horatio | em andamento, em PR próprio |
+| 5 | Provedor `iris` no Horatio | PR no repositório do Horatio | feito: [PR 16](https://github.com/mclovin137/Horatio/pull/16), testado com provedor falso |
 | 6 | Horatio publicado respondendo pela Íris | Conversa na URL pública | **falta: publicação dos dois** |

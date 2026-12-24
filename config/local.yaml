@@ -41,3 +41,11 @@ perfis:
     max_saida: 400
     prioridade: 10
     reserva: {tipo: erro}
+
+  # juno curriculo --servidor http://localhost:8088 --modelo revisao
+  revisao:
+    prazo_total: 5m
+    saida_de_dados: proibida
+    cadeia: [qwen-local]
+    max_saida: 1200
+    reserva: {tipo: erro}

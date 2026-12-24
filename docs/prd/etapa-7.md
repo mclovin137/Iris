@@ -13,6 +13,6 @@
 | # | Task | Prova | Situação |
 |---|---|---|---|
 | 1 | Perfis `classificacao`, `relatorio` e `revisao` | TestReservas, TestJobSemModelo | feito na Íris |
-| 2 | Juno: `juno curriculo` com chave | PR no Juno | em andamento, em PR próprio |
+| 2 | Juno: `juno curriculo` com chave | PR no Juno | feito: [PR 24](https://github.com/mclovin137/Juno/pull/24), testado com provedor falso |
 | 3 | Miranda: classificação de texto livre | PR no repositório da Miranda | **falta: PRD na Miranda e a Íris no ar** |
 | 4 | Ariel: relatório semanal | PR no repositório do Ariel | **falta: a Íris no ar, como pede o PRD do Ariel** |
