@@ -45,8 +45,8 @@ var (
 	reEmail    = regexp.MustCompile(`[\p{L}0-9._%+-]+@[\p{L}0-9-]+(?:\.[\p{L}0-9-]+)+`)
 	reCNPJ     = regexp.MustCompile(`\d{2}[. ]?\d{3}[. ]?\d{3} ?[/ ]? ?\d{4} ?[- ]? ?\d{2}`)
 	reCNPJNovo = regexp.MustCompile(`(?i)[0-9a-z]{2}\.?[0-9a-z]{3}\.?[0-9a-z]{3}/?[0-9a-z]{4}-?[0-9]{2}`)
-	reCPF      = regexp.MustCompile(`\d{3}[. -]?\d{3}[. -]?\d{3} ?[-. ]? ?\d{2}`)
-	reCartao   = regexp.MustCompile(`\d(?:[ -]?\d){12,18}`)
+	reCPF      = regexp.MustCompile(`\d{3}[. -]?\d{3}[. -]?\d{3} ?[-./ ]? ?\d{2}`)
+	reCartao   = regexp.MustCompile(`\d(?:[ .-]?\d){12,18}`)
 	reFone     = regexp.MustCompile(`(?:\+?55[ .-]?)?(?:\(\d{2}\)|\d{2})[ .-]?(?:9[ .]?\d{4}|[2-5]\d{3})[ .-]?\d{4}`)
 	reCEP      = regexp.MustCompile(`\d{5}-\d{3}`)
 	// Além dos padrões do Puck IA: senha em português e chave da Groq.
@@ -72,7 +72,7 @@ func Texto(s string) string {
 	s = reEmail.ReplaceAllLiteralString(s, "[email]")
 	s = trocar(s, reCNPJ, "[cnpj]", ehDigito, func(v string) bool { return cnpjValido(digitos(v)) })
 	s = trocar(s, reCNPJNovo, "[cnpj]", ehLetraOuDigito, cnpjValido)
-	s = trocar(s, reCartao, "[cartao]", ehDigito, luhn)
+	s = trocarAte(s, reCartao, "[cartao]", ehDigito, ateCartao)
 	s = trocar(s, reCPF, "[cpf]", ehDigito, func(v string) bool {
 		// Com pontuação de CPF, mascara mesmo se o dígito não fechar: pode ser erro de digitação.
 		return strings.Count(v, ".") >= 2 || cpfValido(digitos(v))
@@ -94,6 +94,32 @@ const (
 
 // trocar aceita só o achado que não continua para os lados; recusado, procura de novo adiante.
 func trocar(s string, r *regexp.Regexp, por string, continua func(byte) bool, vale func(string) bool) string {
+	return trocarAte(s, r, por, continua, func(s string, i, f int) int {
+		if (f < len(s) && continua(s[f])) || !vale(s[i:f]) {
+			return 0
+		}
+		return f
+	})
+}
+
+// ateCartao devolve o fim do cartão. O padrão pode engolir a validade ou o CVV que vem depois, então
+// tenta do maior para o menor, sempre terminando fora de uma sequência de dígitos.
+func ateCartao(s string, i, f int) int {
+	d := digitos(s[i:f])
+	for n := len(d); n >= 13; f-- {
+		if !ehDigito(s[f-1]) {
+			continue
+		}
+		if (f == len(s) || !ehDigito(s[f])) && luhn(d[:n]) {
+			return f
+		}
+		n--
+	}
+	return 0
+}
+
+// trocarAte deixa ate decidir onde o achado termina; 0 recusa.
+func trocarAte(s string, r *regexp.Regexp, por string, continua func(byte) bool, ate func(s string, i, f int) int) string {
 	var b strings.Builder
 	copiado, de := 0, 0
 	for de < len(s) {
@@ -116,7 +142,7 @@ func trocar(s string, r *regexp.Regexp, por string, continua func(byte) bool, va
 			}
 			continue
 		}
-		if (f < len(s) && continua(s[f])) || !vale(s[i:f]) {
+		if f = ate(s, i, f); f == 0 {
 			de = i + 1
 			continue
 		}
@@ -179,8 +205,9 @@ func cnpjValido(s string) bool {
 	return true
 }
 
-func luhn(s string) bool {
-	d, soma := digitos(s), 0
+// luhn espera só dígitos.
+func luhn(d string) bool {
+	soma := 0
 	for i := range len(d) {
 		x := int(d[len(d)-1-i] - '0')
 		if i%2 == 1 {
@@ -194,13 +221,26 @@ func luhn(s string) bool {
 }
 
 // JSON mascara todo texto dentro de um valor, inclusive os nomes dos campos. Se não der para ler, erro.
-func JSON(bruto json.RawMessage) (json.RawMessage, error) {
+func JSON(bruto json.RawMessage) (json.RawMessage, error) { return mascarar(bruto, andador{}) }
+
+// Esquema faz o mesmo em ferramentas e JSON Schema, onde "maximum": 2147483647 não é um telefone.
+func Esquema(bruto json.RawMessage) (json.RawMessage, error) {
+	return mascarar(bruto, andador{esquema: true})
+}
+
+func mascarar(bruto json.RawMessage, a andador) (json.RawMessage, error) {
 	v, err := decodificar(bruto)
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(andar(v, ""))
+	return json.Marshal(a.andar(v, ""))
 }
+
+type andador struct{ esquema bool }
+
+// limites são as palavras do JSON Schema que só aceitam número.
+var limites = map[string]bool{"maximum": true, "minimum": true, "exclusiveMaximum": true, "exclusiveMinimum": true, "multipleOf": true,
+	"maxLength": true, "minLength": true, "maxItems": true, "minItems": true, "maxProperties": true, "minProperties": true}
 
 func decodificar(b []byte) (any, error) {
 	d := json.NewDecoder(bytes.NewReader(b))
@@ -215,7 +255,7 @@ var reProtocolo = regexp.MustCompile(`^[a-z_]{1,20}$`)
 // estrutura são campos de protocolo: mudar o valor quebra o pedido.
 var estrutura = map[string]bool{"role": true, "type": true}
 
-func andar(v any, campo string) any {
+func (a andador) andar(v any, campo string) any {
 	switch x := v.(type) {
 	case string:
 		if estrutura[campo] && reProtocolo.MatchString(x) {
@@ -224,33 +264,38 @@ func andar(v any, campo string) any {
 		// Argumentos de ferramenta são JSON dentro de texto e precisam continuar válidos.
 		if campo == "arguments" {
 			if dentro, err := decodificar([]byte(x)); err == nil {
-				if b, err := json.Marshal(andar(dentro, "")); err == nil {
+				if b, err := json.Marshal(andador{}.andar(dentro, "")); err == nil {
 					return string(b)
 				}
 			}
 		}
 		return Texto(x)
 	case json.Number:
+		if a.esquema && limites[campo] {
+			return x
+		}
 		if t := Texto(x.String()); t != x.String() {
 			return t
 		}
 		return x
 	case []any:
 		for i := range x {
-			x[i] = andar(x[i], "")
+			x[i] = a.andar(x[i], "")
 		}
 		return x
 	case map[string]any:
 		r := make(map[string]any, len(x))
+		usados := map[string]int{} // por nome-base: muitas chaves podem virar o mesmo marcador
 		for k, v := range x {
 			nome := Texto(k)
-			for i := 2; ; i++ {
-				if _, repetido := r[nome]; !repetido {
-					break
-				}
-				nome = Texto(k) + "_" + strconv.Itoa(i)
+			if nome != k {
+				usados[nome]++
+				nome += "_" + strconv.Itoa(usados[nome])
 			}
-			r[nome] = andar(v, k)
+			for _, existe := x[nome]; existe && nome != k; _, existe = x[nome] {
+				nome += "_"
+			}
+			r[nome] = a.andar(v, k)
 		}
 		return r
 	}

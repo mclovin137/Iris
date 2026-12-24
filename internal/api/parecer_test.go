@@ -36,52 +36,67 @@ func TestQuemPerdeuACorridaContaNaCota(t *testing.T) {
 
 func TestCorposGrandesTemTeto(t *testing.T) {
 	a := montar(t, p("suporte", "bom", ""))
-	var abertos []*io.PipeWriter
 	status := make(chan int, 10)
-	// Quatro corpos sem tamanho declarado, de até 4 MiB, ocupam os 16 MiB.
-	for range 4 {
+	// Corpo sem tamanho declarado reserva 4 MiB.
+	abrir := func(cliente string) *io.PipeWriter {
 		l, e := io.Pipe()
-		abertos = append(abertos, e)
 		go func() {
 			r, _ := http.NewRequest("POST", a.url+"/v1/chat/completions", l)
-			r.Header.Set("Authorization", "Bearer "+a.chaves["horatio"])
+			r.Header.Set("Authorization", "Bearer "+a.chaves[cliente])
 			if resp, err := http.DefaultClient.Do(r); err == nil {
 				resp.Body.Close()
 				status <- resp.StatusCode
 			}
 		}()
 		_, _ = e.Write([]byte(`{"model":"suporte",`))
+		return e
 	}
-	ocupado := false
+	grande := func(cliente string) int {
+		corpo := strings.Replace(msg("suporte", "oi", false), "oi", strings.Repeat("x", 100<<10), 1)
+		return a.pedir(t.Context(), cliente, "POST", "/v1/chat/completions", corpo).StatusCode
+	}
+	abertos := []*io.PipeWriter{abrir("outro"), abrir("outro")}
 	for range 200 {
-		if r, _ := a.conversar("suporte", "oi", false); r.StatusCode == 503 {
-			ocupado = true
+		if grande("outro") == 503 {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if !ocupado {
-		t.Fatal("aceitou além do teto")
+	if s := grande("outro"); s != 503 {
+		t.Fatal("um cliente passou da parte dele", s)
+	}
+	if s := grande("horatio"); s != 200 {
+		t.Fatal("um cliente parado barrou o outro", s)
+	}
+	if r := a.pedir(t.Context(), "outro", "POST", "/v1/chat/completions", msg("suporte", "oi", false)); r.StatusCode != 200 {
+		t.Fatal("conversa comum tem faixa própria", r.StatusCode)
 	}
 	for _, e := range abertos {
 		_, _ = e.Write([]byte(`"messages":[{"role":"user","content":"oi"}]}`))
 		e.Close()
-	}
-	for range 4 {
 		if s := <-status; s != 200 {
 			t.Fatal(s)
 		}
 	}
-	if r, _ := a.conversar("suporte", "oi", false); r.StatusCode != 200 {
-		t.Fatal("não devolveu a memória", r.StatusCode)
+	for range 200 {
+		if grande("outro") == 200 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
+	t.Fatal("não devolveu a memória")
 }
 
 func TestEntradaRuimNaoVira503(t *testing.T) {
 	pg := bancoteste.Novo(t)
 	a := montar(t, p("suporte", "bom", ""))
 	a.servidor.Jobs = &job.Trabalhadores{Fila: &job.Fila{DB: pg.DB}}
-	if r := a.pedir(t.Context(), "horatio", "POST", "/v1/jobs", `{"pedido":`+strings.Replace(msg("suporte", "oi", false), "oi", `o\u0000i`, 1)+`}`); r.StatusCode != 400 {
+	for texto, status := range map[string]int{`o\u0000i`: 400, `\ud800`: 400, `\\u0000`: 202} {
+		if r := a.pedir(t.Context(), "horatio", "POST", "/v1/jobs", `{"pedido":`+strings.Replace(msg("suporte", "oi", false), "oi", texto, 1)+`}`); r.StatusCode != status {
+			t.Error(texto, r.StatusCode)
+		}
+	}
+	if r := a.pedir(t.Context(), "horatio", "POST", "/v1/jobs", `{"pedido":{"model":"suporte","seed":1e999999,"messages":[{"role":"user","content":"oi"}]}}`); r.StatusCode != 400 {
 		t.Error(r.StatusCode)
 	}
 	if r := a.pedir(t.Context(), "horatio", "GET", "/v1/jobs/%00", ""); r.StatusCode != 404 {

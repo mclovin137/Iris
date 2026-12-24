@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/mclovin137/Iris/internal/mascara"
@@ -27,6 +28,34 @@ type Pedido struct {
 	Unica bool
 
 	campos map[string]json.RawMessage
+
+	umaVez     sync.Once
+	mascarados map[string]json.RawMessage
+	erroMasc   error
+}
+
+// comMascara mascara uma vez por pedido; as tentativas, que podem ser simultâneas, reaproveitam.
+func (p *Pedido) comMascara() (map[string]json.RawMessage, error) {
+	p.umaVez.Do(func() {
+		p.mascarados = make(map[string]json.RawMessage, len(p.campos))
+		for k, v := range p.campos {
+			if !repassados[k] {
+				continue
+			}
+			switch {
+			case numericos[k]:
+			case k == "tools" || k == "response_format":
+				v, p.erroMasc = mascara.Esquema(v)
+			default:
+				v, p.erroMasc = mascara.JSON(v)
+			}
+			if p.erroMasc != nil {
+				return
+			}
+			p.mascarados[k] = v
+		}
+	})
+	return p.mascarados, p.erroMasc
 }
 
 // repassados são os campos que seguem para o provedor. O resto (user, metadata, store…) fica na
@@ -172,17 +201,17 @@ func lerConteudo(c json.RawMessage) (texto string, limpo json.RawMessage, soText
 
 // Corpo monta o que vai para o provedor. Com mascarar, um texto que não dá para ler vira erro.
 func (p *Pedido) Corpo(modelo string, maxSaida int, fluxo, pedirUso, mascarar bool) ([]byte, error) {
-	r := make(map[string]any, len(p.campos)+3)
-	for k, v := range p.campos {
+	campos := p.campos
+	if mascarar {
+		var err error
+		if campos, err = p.comMascara(); err != nil {
+			return nil, err
+		}
+	}
+	r := make(map[string]any, len(campos)+3)
+	for k, v := range campos {
 		if !repassados[k] {
 			continue
-		}
-		if mascarar && !numericos[k] {
-			m, err := mascara.JSON(v)
-			if err != nil {
-				return nil, err
-			}
-			v = m
 		}
 		if numericos[k] && !reNumero.Match(v) {
 			return nil, fmt.Errorf("%s deveria ser número", k)

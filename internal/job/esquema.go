@@ -99,16 +99,21 @@ func Validador(esquema json.RawMessage) (func(string) error, error) {
 	if len(esquema) > maxEsquema {
 		return nil, ErrEsquema
 	}
+	var s jsonschema.Schema
+	if json.Unmarshal(esquema, &s) != nil {
+		return nil, ErrEsquema
+	}
+	// Mede o que será executado, não o que foi escrito: a leitura aceita "$REF" como "$ref".
+	lido, err := json.Marshal(&s)
+	if err != nil {
+		return nil, ErrEsquema
+	}
 	m := &medidor{custo: map[string]int{}, em: map[string]bool{}}
-	if err := json.Unmarshal(esquema, &m.raiz); err != nil {
+	if json.Unmarshal(lido, &m.raiz) != nil {
 		return nil, ErrEsquema
 	}
 	if _, err := m.medir(m.raiz, 0); err != nil {
 		return nil, err
-	}
-	var s jsonschema.Schema
-	if json.Unmarshal(esquema, &s) != nil {
-		return nil, ErrEsquema
 	}
 	r, err := s.Resolve(nil)
 	if err != nil {

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -157,11 +156,6 @@ func (s *Servidor) enfileirar(w http.ResponseWriter, r *http.Request, nome strin
 		falhar(w, 400, "idempotencia_invalida", "Idempotency-Key aceita até 128 caracteres")
 		return
 	}
-	// O PostgreSQL não guarda o caractere nulo em jsonb.
-	if bytes.Contains(pedido, []byte(`\u0000`)) || bytes.Contains(esquema, []byte(`\u0000`)) {
-		falhar(w, 400, "caractere_nulo", "o pedido de um job não pode ter o caractere nulo")
-		return
-	}
 	c := cliente(r)
 	canonico, _, ok := s.Servico.Vigia.Atual().Perfil(nome)
 	if !ok || !c.PodeUsar(canonico) {
@@ -172,6 +166,10 @@ func (s *Servidor) enfileirar(w http.ResponseWriter, r *http.Request, nome strin
 		Entrada: pedido, Esquema: esquema, MaxTentativas: tentativas, TemWebhook: c.Webhook != ""})
 	if errors.Is(err, job.ErrConflito) {
 		falhar(w, 409, "idempotencia_em_conflito", err.Error())
+		return
+	}
+	if errors.Is(err, job.ErrEntrada) {
+		falhar(w, 400, "caractere_invalido", err.Error())
 		return
 	}
 	if errors.Is(err, job.ErrLotado) {

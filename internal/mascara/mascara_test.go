@@ -2,9 +2,11 @@ package mascara
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSegredosDoPuckIA(t *testing.T) {
@@ -37,6 +39,9 @@ func TestTexto(t *testing.T) {
 		"512 529.982.247-25":                             "512 [cpf]",
 		"cnpj11222333000181, 11 222 333 0001 81":         "cnpj[cnpj], [cnpj]",
 		"tel11987654321":                                 "tel[telefone]",
+		"4111 1111 1111 1111 123":                        "[cartao] 123",
+		"4111111111111111 12/28":                         "[cartao] 12/28",
+		"4111.1111.1111.1111 e 529.982.247/25":           "[cartao] e [cpf]",
 		"senha: abc123 ok":                               "[redigido] ok",
 		"josé@exemplo.com":                               "[email]",
 		"cnpj novo 12.ABC.345/01DE-35":                   "cnpj novo [cnpj]",
@@ -107,5 +112,32 @@ func TestAchadoEmQualquerPosicao(t *testing.T) {
 		if r := Texto(strings.Repeat("é ", n/2) + "529.982.247-25 e 4111 1111 1111 1111"); !strings.HasSuffix(r, "[cpf] e [cartao]") {
 			t.Fatal(n, r[max(0, len(r)-60):])
 		}
+	}
+}
+
+func TestMuitasChavesNoMesmoMarcador(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("{")
+	const n = 10_000
+	for i := range n {
+		fmt.Fprintf(&b, `"529.982.%03d-%02d":%d,`, i/100, i%100, i)
+	}
+	b.WriteString(`"[cpf]_7":"original"}`)
+	s := b.String()
+	t0 := time.Now()
+	r, err := JSON([]byte(s))
+	var m map[string]any
+	if err != nil || json.Unmarshal(r, &m) != nil || len(m) != n+1 || m["[cpf]_7"] != "original" {
+		t.Fatal(len(m), m["[cpf]_7"], err)
+	}
+	if d := time.Since(t0); d > 5*time.Second {
+		t.Fatal(d)
+	}
+}
+
+func TestNumeroDeEsquemaContinuaNumero(t *testing.T) {
+	r, err := Esquema([]byte(`{"maximum":2147483647,"default":52998224725}`))
+	if err != nil || string(r) != `{"default":"[cpf]","maximum":2147483647}` {
+		t.Fatal(string(r), err)
 	}
 }

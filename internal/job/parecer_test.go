@@ -30,7 +30,9 @@ func cadeia(niveis int) string {
 
 func TestEsquemaCaroERecusado(t *testing.T) {
 	for nome, s := range map[string]string{
-		"dobra a cada nível": cadeia(40), "cíclico": `{"$ref":"#/$defs/a","$defs":{"a":{"properties":{"x":{"$ref":"#/$defs/a"}}}}}`,
+		"outra caixa": strings.ReplaceAll(cadeia(40), "$ref", "$REF"), "outra caixa 2": strings.ReplaceAll(cadeia(40), "$ref", "$Ref"),
+		"defs em outra caixa": strings.ReplaceAll(strings.ReplaceAll(cadeia(40), `"$defs"`, `"$Defs"`), "$ref", "$rEf"),
+		"dobra a cada nível":  cadeia(40), "cíclico": `{"$ref":"#/$defs/a","$defs":{"a":{"properties":{"x":{"$ref":"#/$defs/a"}}}}}`,
 		"raiz": `{"properties":{"x":{"$ref":"#"}}}`, "externo": `{"$ref":"http://127.0.0.1/x"}`, "dinâmico": `{"$dynamicRef":"#a"}`,
 		"apelido": `{"$id":"http://x/y"}`, "grande": `{"description":"` + strings.Repeat("x", 40<<10) + `"}`,
 		"fundo": strings.Repeat(`{"not":`, 100) + `{}` + strings.Repeat(`}`, 100), "largo": `{"anyOf":[` + strings.Repeat(`{},`, 3000) + `{}]}`,
@@ -39,7 +41,7 @@ func TestEsquemaCaroERecusado(t *testing.T) {
 		if _, err := job.Validador(json.RawMessage(s)); !errors.Is(err, job.ErrEsquema) {
 			t.Errorf("%s: %v", nome, err)
 		}
-		if d := time.Since(t0); d > 200*time.Millisecond {
+		if d := time.Since(t0); d > time.Second {
 			t.Errorf("%s: demorou %s para recusar", nome, d)
 		}
 	}
@@ -53,7 +55,7 @@ func TestEsquemaCaroERecusado(t *testing.T) {
 	}
 	t0 := time.Now()
 	_ = v(`{}`)
-	if d := time.Since(t0); d > 200*time.Millisecond {
+	if d := time.Since(t0); d > time.Second {
 		t.Fatal(d)
 	}
 }

@@ -8,9 +8,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mclovin137/Iris/internal/registro"
@@ -30,6 +32,8 @@ var (
 	ErrConflito = errors.New("chave de idempotência já usada com outro pedido")
 	// ErrLotado: o cliente já tem jobs demais esperando. O texto fica no banco até terminar.
 	ErrLotado = errors.New("há jobs demais na fila deste cliente")
+	// ErrEntrada: JSON válido que o banco não representa (caractere nulo, meio par substituto, número enorme).
+	ErrEntrada = errors.New("o pedido tem um caractere ou número que não pode ser guardado")
 	// ErrPerdeuPosse: outro trabalhador assumiu; este não pode gravar.
 	ErrPerdeuPosse = errors.New("a posse do job mudou")
 )
@@ -122,6 +126,9 @@ func (f *Fila) Criar(ctx context.Context, n Novo) (id string, repetido bool, err
 			id, n.Cliente, n.Perfil, n.MaxTentativas, n.Entrada, nulo(n.Esquema), chave, hash, webhook, tamanho)
 		return err
 	})
+	if pg := (*pgconn.PgError)(nil); errors.As(err, &pg) && strings.HasPrefix(pg.Code, "22") {
+		return "", false, ErrEntrada
+	}
 	if err != nil || criou {
 		return id, false, err
 	}
