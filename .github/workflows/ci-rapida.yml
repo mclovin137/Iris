@@ -1,0 +1,99 @@
+# CI rápida para PRs de implementação na branch dev: lint, testes automatizados, segredos, sintaxe
+# e limite de 30 arquivos por PR. A CI completa (code/security/test/architecture review e
+# revisão por agentes) roda no PR de promoção dev → main.
+name: ci-rapida
+
+on:
+  pull_request:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-rapida-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes-e-segredos:
+    name: testes-e-segredos
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Segredos no histórico do PR
+        run: >-
+          docker run --rm --network none -v "$PWD:/repo:ro"
+          ghcr.io/gitleaks/gitleaks:v8.30.1
+          detect --source=/repo --config=/repo/.gitleaks.toml --redact --verbose
+      - name: Sintaxe
+        run: scripts/ci/sintaxe.sh
+      # Configuração já presente na base é obrigatória no candidato.
+      - name: Fronteiras de arquitetura
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          config_na_base=$(git ls-tree "$BASE" -- docs/arquitetura/restricoes.json)
+          if [ -n "$config_na_base" ]; then
+            python3 -I scripts/ci/verificar-arquitetura.py --raiz .
+          else
+            python3 -I scripts/ci/verificar-arquitetura.py --raiz . --se-existir
+          fi
+      - name: Tamanho do PR (máx. 30 arquivos)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          n=$(git diff --name-only "$BASE...$HEAD" | wc -l)
+          echo "arquivos alterados: $n"
+          test "$n" -le 30 || { echo "PR com $n arquivos (limite 30): divida em PRs coesos" >&2; exit 1; }
+      # Só quando o PR altera requisitos-metricas.txt (ex.: PR do Dependabot): prova que a instalação por
+      # hash ainda funciona antes do merge, já que a CI completa só roda na promoção para main.
+      - name: Dependências das métricas (só se alteradas)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Atribuição separada: com bash -e, falha do git diff reprova o passo em vez de virar "inalterado".
+          alterado=$(git diff --name-only "$BASE...$HEAD" -- scripts/ci/requisitos-metricas.txt)
+          if [ -z "$alterado" ]; then
+            echo "requisitos-metricas.txt inalterado"
+            exit 0
+          fi
+          python3 -I -m venv "$RUNNER_TEMP/metricas-rapida"
+          "$RUNNER_TEMP/metricas-rapida/bin/pip" install --require-hashes --only-binary :all: -r scripts/ci/requisitos-metricas.txt
+          # -I: sem a raiz do repositório no sys.path (um lizard.py do PR não toma o lugar da ferramenta).
+          "$RUNNER_TEMP/metricas-rapida/bin/python" -I -m lizard --version
+      # Só em projeto com .nvmrc (stack node): --test-coverage-lines exige Node >= 22.8 e o runner pode trazer menor.
+      - name: Node do projeto
+        if: hashFiles('.nvmrc') != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Lint
+        run: |
+          test -x scripts/ci/lint.sh
+          scripts/ci/lint.sh
+      - name: Testes automatizados obrigatórios
+        env:
+          # Em projetos Node, lint.sh já instalou pelo lockfile neste mesmo job.
+          PUCK_NODE_DEPS_PREINSTALLED: "true"
+        run: scripts/ci/test-review.sh
+
+  gate-rapida:
+    name: gate-rapida
+    if: ${{ always() }}
+    needs: [testes-e-segredos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Exigir todos os checks
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 scripts/ci/verificar-gate.py testes-e-segredos
