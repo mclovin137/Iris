@@ -1,0 +1,6 @@
+{
+  // Publica só arquivos estáticos: npx wrangler deploy -c implantacao/painel/wrangler.jsonc
+  "name": "iris-painel",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./publico" }
+}
