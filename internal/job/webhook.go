@@ -32,6 +32,11 @@ type Entregador struct {
 	http *http.Client
 }
 
+// MinSegredo é o tamanho mínimo do segredo mestre.
+const MinSegredo = 32
+
+var errSegredo = errors.New("IRIS_SEGREDO_WEBHOOK ausente ou curto: a entrega sairia com assinatura forjável")
+
 var errEndereco = errors.New("endereço de webhook não permitido")
 
 func NovoEntregador(segredo []byte, hosts func() []string, redeInterna bool) *Entregador {
@@ -90,6 +95,9 @@ func Assinar(segredo string, hora int64, corpo []byte) string {
 
 // Entregar tenta algumas vezes. A entrega é ao menos uma vez: quem recebe ignora ID repetido.
 func (e *Entregador) Entregar(ctx context.Context, cliente, endereco string, corpo []byte) error {
+	if len(e.Segredo) < MinSegredo {
+		return errSegredo
+	}
 	if err := e.Conferir(endereco); err != nil {
 		return err
 	}

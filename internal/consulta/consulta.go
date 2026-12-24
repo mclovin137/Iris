@@ -66,7 +66,7 @@ type Validacao struct {
 
 // Validar confere um YAML inteiro, sem gravar.
 func (c *Consultas) Validar(yaml string) Validacao {
-	cfg, err := perfil.Ler([]byte(yaml))
+	cfg, err := perfil.Conferir([]byte(yaml))
 	if err != nil {
 		return Validacao{Erro: err.Error()}
 	}

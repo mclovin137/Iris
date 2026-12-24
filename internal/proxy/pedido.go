@@ -5,7 +5,9 @@ package proxy
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/mclovin137/Iris/internal/mascara"
 )
@@ -35,6 +37,12 @@ var repassados = map[string]bool{
 	"frequency_penalty": true, "logit_bias": true, "reasoning_effort": true,
 }
 
+// numericos não carregam texto; todo outro campo repassado passa pela máscara. Um valor que não seja
+// número nem nulo é recusado em Corpo.
+var numericos = map[string]bool{"temperature": true, "top_p": true, "seed": true, "presence_penalty": true, "frequency_penalty": true}
+
+var reNumero = regexp.MustCompile(`^(null|-?[0-9.eE+-]{1,32})$`)
+
 // ErroPedido é culpa de quem chamou e pode ser mostrado.
 type ErroPedido struct{ Codigo, Mensagem string }
 
@@ -42,41 +50,45 @@ func (e *ErroPedido) Error() string { return e.Mensagem }
 
 func ruim(cod, f string, a ...any) error { return &ErroPedido{cod, fmt.Sprintf(f, a...)} }
 
-type msg struct {
-	Role    string          `json:"role"`
-	Content json.RawMessage `json:"content"`
-}
+// doPedido são os campos de topo que a Íris entende. Variação de maiúsculas é recusada: um leitor
+// tolerante do outro lado poderia ver um campo que aqui passou sem conferência.
+var doPedido = map[string]bool{"model": true, "stream": true, "n": true, "max_tokens": true, "max_completion_tokens": true, "stream_options": true}
 
-// LerPedido confere o corpo.
+// daMensagem são os campos que seguem em cada mensagem; os outros são descartados.
+var daMensagem = []string{"role", "content", "name", "tool_calls", "tool_call_id", "refusal"}
+
+// LerPedido confere o corpo e remonta as mensagens só com o que foi conferido.
 func LerPedido(corpo []byte) (*Pedido, error) {
 	p := &Pedido{SoTexto: true}
 	if err := json.Unmarshal(corpo, &p.campos); err != nil || p.campos == nil {
 		return nil, ruim("json_invalido", "o corpo não é um objeto JSON válido")
 	}
-	var x struct {
-		Model     string `json:"model"`
-		Stream    bool   `json:"stream"`
-		N         *int   `json:"n"`
-		Max       *int   `json:"max_tokens"`
-		MaxNovo   *int   `json:"max_completion_tokens"`
-		OpcoesFlx struct {
-			Uso bool `json:"include_usage"`
-		} `json:"stream_options"`
-		Messages []msg `json:"messages"`
+	for k := range p.campos {
+		if m := strings.ToLower(k); m != k && (doPedido[m] || repassados[m]) {
+			return nil, ruim("campo_invalido", "escreva %s em minúsculas", m)
+		}
 	}
-	if err := json.Unmarshal(corpo, &x); err != nil {
-		return nil, ruim("campo_invalido", "um campo do pedido tem tipo errado")
+	var n, maximo, maximoNovo *int
+	var opcoes struct {
+		Uso bool `json:"include_usage"`
 	}
-	if x.Model == "" {
+	var mensagens []map[string]json.RawMessage
+	for nome, destino := range map[string]any{"model": &p.Perfil, "stream": &p.Fluxo, "n": &n, "max_tokens": &maximo,
+		"max_completion_tokens": &maximoNovo, "stream_options": &opcoes, "messages": &mensagens} {
+		if v, ok := p.campos[nome]; ok && json.Unmarshal(v, destino) != nil {
+			return nil, ruim("campo_invalido", "%s tem tipo errado", nome)
+		}
+	}
+	if p.Perfil == "" {
 		return nil, ruim("perfil_ausente", "informe o perfil no campo model")
 	}
-	if len(x.Messages) == 0 {
+	if len(mensagens) == 0 {
 		return nil, ruim("mensagens_ausentes", "messages não pode ser vazio")
 	}
-	if x.N != nil && *x.N != 1 {
+	if n != nil && *n != 1 {
 		return nil, ruim("n_invalido", "a Íris só aceita n igual a 1")
 	}
-	for _, m := range []*int{x.MaxNovo, x.Max} {
+	for _, m := range []*int{maximoNovo, maximo} {
 		if m == nil {
 			continue
 		}
@@ -87,38 +99,75 @@ func LerPedido(corpo []byte) (*Pedido, error) {
 			p.MaxSaida = *m
 		}
 	}
-	p.Perfil, p.Fluxo, p.QuerUso = x.Model, x.Stream, x.OpcoesFlx.Uso
-	usuarios := 0
-	for _, m := range x.Messages {
-		texto, soTexto := textoDe(m.Content)
+	p.QuerUso = opcoes.Uso
+	usuarios, papel := 0, ""
+	limpas := make([]map[string]json.RawMessage, len(mensagens))
+	for i, m := range mensagens {
+		texto, conteudo, soTexto, err := lerConteudo(m["content"])
+		if err != nil {
+			return nil, err
+		}
+		limpas[i] = map[string]json.RawMessage{}
+		for _, k := range daMensagem {
+			if v, ok := m[k]; ok {
+				limpas[i][k] = v
+			}
+		}
+		if conteudo != nil {
+			limpas[i]["content"] = conteudo
+		}
+		papel = ""
+		if json.Unmarshal(m["role"], &papel) != nil || papel == "" {
+			return nil, ruim("mensagem_invalida", "toda mensagem precisa de role")
+		}
 		p.SoTexto = p.SoTexto && soTexto
-		if m.Role == "user" {
+		if papel == "user" {
 			p.Ultima = texto
 			usuarios++
 		}
 	}
-	p.Unica = usuarios == 1 && x.Messages[len(x.Messages)-1].Role == "user" && p.campos["tools"] == nil
-	letras := len([]rune(string(p.campos["messages"]))) + len(p.campos["tools"]) + len(p.campos["response_format"])
-	p.Tokens = letras/3 + 8*len(x.Messages) + 1
+	var err error
+	if p.campos["messages"], err = json.Marshal(limpas); err != nil {
+		return nil, ruim("mensagem_invalida", "não foi possível ler as mensagens")
+	}
+	p.Unica = usuarios == 1 && papel == "user" && p.campos["tools"] == nil
+	letras := utf8.RuneCount(p.campos["messages"]) + len(p.campos["tools"]) + len(p.campos["response_format"])
+	p.Tokens = letras/3 + 8*len(mensagens) + 1
 	return p, nil
 }
 
-func textoDe(c json.RawMessage) (string, bool) {
-	var s string
-	if len(c) == 0 || json.Unmarshal(c, &s) == nil {
-		return s, true
+// lerConteudo aceita texto, nulo ou partes. Parte de texto é remontada só com o texto; qualquer outra
+// marca o pedido como não mascarável.
+func lerConteudo(c json.RawMessage) (texto string, limpo json.RawMessage, soTexto bool, err error) {
+	if len(c) == 0 || string(c) == "null" {
+		return "", nil, true, nil
 	}
-	var partes []struct{ Type, Text string }
+	if json.Unmarshal(c, &texto) == nil {
+		return texto, c, true, nil
+	}
+	var partes []map[string]json.RawMessage
 	if json.Unmarshal(c, &partes) != nil {
-		return "", false
+		return "", nil, false, ruim("mensagem_invalida", "content deve ser texto ou uma lista de partes")
 	}
-	so := true
+	soTexto = true
 	var b strings.Builder
-	for _, x := range partes {
-		so = so && x.Type == "text"
-		b.WriteString(x.Text)
+	for i, x := range partes {
+		var tipo, t string
+		if json.Unmarshal(x["type"], &tipo) != nil {
+			return "", nil, false, ruim("mensagem_invalida", "toda parte de content precisa de type")
+		}
+		if tipo != "text" {
+			soTexto = false
+			continue
+		}
+		if json.Unmarshal(x["text"], &t) != nil {
+			return "", nil, false, ruim("mensagem_invalida", "parte de texto sem text")
+		}
+		b.WriteString(t)
+		partes[i] = map[string]json.RawMessage{"type": x["type"], "text": x["text"]}
 	}
-	return b.String(), so
+	limpo, err = json.Marshal(partes)
+	return b.String(), limpo, soTexto, err
 }
 
 // Corpo monta o que vai para o provedor. Com mascarar, um texto que não dá para ler vira erro.
@@ -128,12 +177,15 @@ func (p *Pedido) Corpo(modelo string, maxSaida int, fluxo, pedirUso, mascarar bo
 		if !repassados[k] {
 			continue
 		}
-		if mascarar && (k == "messages" || k == "tools") {
-			m, err := mascara.Mensagens(v)
+		if mascarar && !numericos[k] {
+			m, err := mascara.JSON(v)
 			if err != nil {
 				return nil, err
 			}
 			v = m
+		}
+		if numericos[k] && !reNumero.Match(v) {
+			return nil, fmt.Errorf("%s deveria ser número", k)
 		}
 		r[k] = v
 	}

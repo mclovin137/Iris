@@ -88,7 +88,7 @@ func servir(ctx context.Context, amb ambiente) error {
 	}
 	metricas := telemetria.NovasMetricas(destinos...)
 	provedores, disj, filas := provedor.NovosClientes(), resiliencia.NovosDisjuntores(5, 30*time.Second), resiliencia.NovasFilas(100)
-	servico := &proxy.Servico{Vigia: vigia, Precos: precos, Gravador: metricas, Cache: cache.Novo(1000), Cotas: acesso.NovasCotas(repo),
+	servico := &proxy.Servico{Vigia: vigia, Precos: precos, Gravador: metricas, Cache: cache.Novo(1000, 16<<20), Cotas: acesso.NovasCotas(repo),
 		Executor: &proxy.Executor{Provedores: provedores, Disjuntores: disj, Filas: filas}}
 	nomes := &consulta.Nomes{}
 	consultas := &consulta.Consultas{Vigia: vigia, Disjuntores: disj, Filas: filas, Precos: precos, Usos: repo, Nomes: nomes}
@@ -96,9 +96,9 @@ func servir(ctx context.Context, amb ambiente) error {
 
 	var jobs *job.Trabalhadores
 	if pg != nil {
-		if amb.SegredoWebhook != "" && len(amb.SegredoWebhook) < 32 {
+		if err := conferirSegredo(ctx, amb, repo); err != nil {
 			pararFundo()
-			return errors.New("IRIS_SEGREDO_WEBHOOK precisa de pelo menos 32 caracteres")
+			return err
 		}
 		fila := &job.Fila{DB: pg.DB}
 		consultas.Jobs = fila
@@ -119,6 +119,23 @@ func servir(ctx context.Context, amb ambiente) error {
 	pararFundo()
 	tarefas.Wait()
 	return err
+}
+
+// conferirSegredo recusa a subida se uma entrega fosse sair com assinatura forjável.
+func conferirSegredo(ctx context.Context, amb ambiente, repo banco.Repositorio) error {
+	if len(amb.SegredoWebhook) >= job.MinSegredo {
+		return nil
+	}
+	cs, err := repo.ListarClientes(ctx)
+	if err != nil {
+		return err
+	}
+	for _, c := range cs {
+		if c.Webhook != "" && !c.Revogada {
+			return fmt.Errorf("o cliente %s tem webhook: IRIS_SEGREDO_WEBHOOK precisa de pelo menos %d caracteres", c.Nome, job.MinSegredo)
+		}
+	}
+	return nil
 }
 
 func abrirRepositorio(ctx context.Context, amb ambiente) (banco.Repositorio, *banco.Postgres, error) {

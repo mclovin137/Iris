@@ -22,7 +22,7 @@ import (
 
 // Limites do corpo. O de job é menor porque fica no banco enquanto espera.
 const (
-	maxCorpo    = 8 << 20
+	maxCorpo    = 4 << 20
 	maxCorpoJob = 1 << 20
 	maxPequeno  = 4 << 10
 )
@@ -39,6 +39,8 @@ type Servidor struct {
 	Painel    http.Handler
 	// OrigemPainel libera a leitura do painel hospedado em outro endereço.
 	OrigemPainel string
+
+	memoria memoria
 }
 
 type chaveCtx struct{}

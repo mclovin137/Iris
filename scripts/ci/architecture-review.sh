@@ -9,7 +9,7 @@ declare -A pode=(
     [provedor]="custo perfil" [provedor/falso]=""
     [proxy]="acesso cache custo mascara perfil provedor registro resiliencia rota"
     [banco]="acesso registro" [banco/bancoteste]="banco registro"
-    [job]="acesso perfil proxy registro"
+    [job]="acesso perfil proxy registro resiliencia"
     [telemetria]="registro"
     [consulta]="custo perfil provedor registro resiliencia rota"
     [ponte]="consulta"

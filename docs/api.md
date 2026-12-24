@@ -4,7 +4,7 @@ Autenticação: `Authorization: Bearer iris_…`. Há três tipos de chave, e ca
 
 ## `POST /v1/chat/completions`
 
-Formato da OpenAI. No campo `model` vai o **perfil** ou um apelido dele. Seguem para o modelo: `messages`, `temperature`, `top_p`, `stop`, `seed`, `tools`, `tool_choice`, `parallel_tool_calls`, `response_format`, `presence_penalty`, `frequency_penalty`, `logit_bias`, `reasoning_effort` e o limite de saída. Os outros campos, como `user` e `metadata`, ficam na Íris e são descartados.
+Formato da OpenAI. No campo `model` vai o **perfil** ou um apelido dele. Seguem para o modelo: `messages`, `temperature`, `top_p`, `stop`, `seed`, `tools`, `tool_choice`, `parallel_tool_calls`, `response_format`, `presence_penalty`, `frequency_penalty`, `logit_bias`, `reasoning_effort` e o limite de saída. Os outros campos, como `user` e `metadata`, ficam na Íris e são descartados, assim como campos desconhecidos dentro de cada mensagem.
 
 | Cabeçalho do pedido | Efeito |
 |---|---|
@@ -33,7 +33,9 @@ Perfil com reserva `job` responde `202` com o ID do job, mesmo que o pedido seja
  "max_tentativas": 5}
 ```
 
-`esquema` (JSON Schema) é opcional: resposta fora do formato conta como falha e passa para o próximo modelo. `Idempotency-Key` repetida devolve o mesmo job; com outro pedido, `409`.
+`esquema` (JSON Schema) é opcional: resposta fora do formato conta como falha e passa para o próximo modelo. Ele pode usar `$ref` só para `#/$defs/…` ou `#/definitions/…`, sem ciclo, e tem limite de 32 KiB e 2.000 nós com as referências expandidas.
+
+`Idempotency-Key` repetida devolve o mesmo job; com outro pedido, `409`. Depois que o job termina, a Íris já apagou o texto e não tem o que comparar: a chave repetida devolve o job antigo, mesmo com pedido diferente. Use uma chave por operação.
 
 O resultado sai pelo webhook e fica **uma hora em memória** para o `GET`. Depois disso, ou se a Íris reiniciar, `resultado_expirado` vem `true`. O endereço do webhook é o do cadastro do cliente, nunca o do pedido.
 
@@ -59,8 +61,10 @@ O resultado sai pelo webhook e fica **uma hora em memória** para o `GET`. Depoi
 | 400 | `somente_job` | Use `/v1/jobs` |
 | 401 | `chave_ausente`, `chave_invalida` | Confira a chave |
 | 403 | `perfil_nao_permitido`, `tipo_de_chave` | A chave não tem esse perfil ou não é desse tipo |
-| 413 | `corpo_grande` | Limite de 8 MiB; 1 MiB para job |
+| 413 | `corpo_grande` | Limite de 4 MiB; 1 MiB para job |
 | 429 | `limite_de_pedidos`, `limite_de_tokens` | Espere o `Retry-After` ou o próximo mês |
+| 429 | `jobs_demais` | 200 jobs ou 20 MiB esperando por cliente; espere terminarem |
+| 503 | `ocupado` | Muitos pedidos grandes ao mesmo tempo; tente em 1 s |
 | 503 | `sem_modelo` | Use a reserva do seu sistema |
 
 **Todo cliente precisa da própria reserva**, porque a Íris também pode estar fora do ar.

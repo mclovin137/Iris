@@ -40,6 +40,7 @@ type Erro struct {
 	Tipo    string
 	Status  int
 	Esperar time.Duration
+	Uso     custo.Uso
 	causa   error
 }
 
@@ -47,7 +48,7 @@ func (e *Erro) Error() string { return fmt.Sprintf("provedor: %s (status %d)", e
 func (e *Erro) Unwrap() error { return e.causa }
 
 const (
-	maxResposta = 8 << 20
+	maxResposta = 2 << 20
 	maxLinha    = 1 << 20
 )
 
@@ -230,7 +231,7 @@ func (c *Clientes) Inteira(ctx context.Context, p perfil.Provedor, corpo []byte)
 		return nil, &Erro{Tipo: Indisponivel, Status: 200}
 	}
 	if len(x.Choices) == 0 || !x.Choices[0].Message.temConteudo() {
-		return nil, &Erro{Tipo: Vazio, Status: 200}
+		return nil, &Erro{Tipo: Vazio, Status: 200, Uso: x.Usage.uso()}
 	}
 	m := x.Choices[0].Message
 	return &Resposta{Corpo: b, Texto: m.texto(), Ferramentas: len(m.ToolCalls) > 0, Uso: x.Usage.uso()}, nil

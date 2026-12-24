@@ -94,7 +94,7 @@ func montar(t *testing.T, perfis ...string) *amb {
 	a.disj = resiliencia.NovosDisjuntores(5, time.Minute)
 	filas := resiliencia.NovasFilas(10)
 	metricas := telemetria.NovasMetricas(a.mem)
-	sv := &proxy.Servico{Vigia: vigia, Precos: &custo.Tabela{}, Gravador: metricas, Cache: cache.Novo(100), Cotas: acesso.NovasCotas(a.mem),
+	sv := &proxy.Servico{Vigia: vigia, Precos: &custo.Tabela{}, Gravador: metricas, Cache: cache.Novo(100, 1<<20), Cotas: acesso.NovasCotas(a.mem),
 		Executor: &proxy.Executor{Provedores: provedor.NovosClientes(), Disjuntores: a.disj, Filas: filas}}
 	cs := &consulta.Consultas{Vigia: vigia, Disjuntores: a.disj, Filas: filas, Precos: &custo.Tabela{}, Usos: a.mem}
 	a.servidor = &api.Servidor{Servico: sv, Porteiro: acesso.NovoPorteiro(a.mem), Repo: a.mem, Consultas: cs, Metricas: metricas,

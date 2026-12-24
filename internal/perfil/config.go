@@ -176,7 +176,12 @@ func LerArquivo(caminho string) (*Config, error) {
 }
 
 // Ler valida o conteúdo. Campo desconhecido é erro: evita regra escrita errada e chave colada no arquivo.
-func Ler(b []byte) (*Config, error) {
+func Ler(b []byte) (*Config, error) { return ler(b, os.Getenv) }
+
+// Conferir valida sem olhar o ambiente: quem só pergunta não descobre o que há nele.
+func Conferir(b []byte) (*Config, error) { return ler(b, func(string) string { return "" }) }
+
+func ler(b []byte, ambiente func(string) string) (*Config, error) {
 	if len(b) > MaxBytes {
 		return nil, falha("arquivo acima de 64 KiB")
 	}
@@ -191,6 +196,10 @@ func Ler(b []byte) (*Config, error) {
 	}
 	soma := sha256.Sum256(b)
 	c.Hash = hex.EncodeToString(soma[:])[:12]
+	for nome, p := range c.Provedores {
+		p.URL, p.Incompleto = expandir(p.URL, ambiente)
+		c.Provedores[nome] = p
+	}
 	if err := c.validar(); err != nil {
 		return nil, err
 	}
@@ -230,10 +239,10 @@ func Loopback(endereco string) bool {
 var reVar = regexp.MustCompile(`\$\{([A-Z][A-Z0-9_]{0,63})\}`)
 
 // expandir troca ${NOME} pelo ambiente. Serve ao que não é segredo, como o número da conta.
-func expandir(s string) (string, bool) {
+func expandir(s string, ambiente func(string) string) (string, bool) {
 	falta := false
 	pronta := reVar.ReplaceAllStringFunc(s, func(v string) string {
-		x := os.Getenv(v[2 : len(v)-1])
+		x := ambiente(v[2 : len(v)-1])
 		if x == "" {
 			falta = true
 			return "ausente"
@@ -271,8 +280,6 @@ func (c *Config) validar() error {
 		if !reID.MatchString(nome) {
 			return falha("%s: nome inválido", onde)
 		}
-		p.URL, p.Incompleto = expandir(p.URL)
-		c.Provedores[nome] = p
 		if err := validarURL(onde, p.URL); err != nil {
 			return err
 		}

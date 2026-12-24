@@ -10,6 +10,8 @@ CREATE TABLE job (
     max_tentativas integer NOT NULL CHECK (max_tentativas BETWEEN 1 AND 20),
     entrada        jsonb,
     esquema        jsonb,
+    -- tamanho da entrada em bytes, para o teto por cliente sem reler o texto.
+    tamanho        integer NOT NULL,
     idempotencia   text,
     entrada_hash   text,
     criado_em      timestamptz NOT NULL DEFAULT now(),
@@ -30,4 +32,5 @@ CREATE TABLE job (
     CONSTRAINT job_ativo_tem_entrada CHECK (situacao NOT IN ('fila', 'executando') OR entrada IS NOT NULL)
 );
 CREATE INDEX job_pronto ON job (disponivel_em) WHERE situacao = 'fila';
+CREATE INDEX job_ativo ON job (cliente) WHERE situacao IN ('fila', 'executando');
 CREATE INDEX job_vencido ON job (vence_em) WHERE situacao = 'executando';
