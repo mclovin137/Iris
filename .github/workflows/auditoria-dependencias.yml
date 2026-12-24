@@ -1,0 +1,152 @@
+# Auditoria diária de dependências (determinística, sem LLM).
+# Escolha da base dos PRs de correção: severidade crítica -> PR para `dev` E para `main`
+# (label seguranca-critica); demais severidades -> somente `dev`. A lógica fica em
+# scripts/atualizar-dependencias.py (testada). Falha com severidade >= alta.
+# Adapte: branches (`dev`/`main`), horário e ecossistemas ao projeto.
+name: auditoria-dependencias
+
+on:
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch: {}
+  pull_request:
+    branches: [dev]
+    paths:
+      - "**/package.json"
+      - "**/package-lock.json"
+      - "**/requirements*.txt"
+      - "**/pyproject.toml"
+      - "**/poetry.lock"
+      - "**/pom.xml"
+      - "**/build.gradle*"
+      - "**/go.mod"
+      - "**/go.sum"
+      - "**/Cargo.lock"
+      - "**/composer.lock"
+      - "**/Dockerfile"
+
+permissions:
+  contents: read
+
+jobs:
+  auditoria:
+    name: auditoria
+    runs-on: ubuntu-24.04 # Python 3.12 do sistema, alvo do lock do pip-audit
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      severidade: ${{ steps.classificar.outputs.severidade }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: npm audit
+        run: |
+          mkdir -p "$RUNNER_TEMP/aud"
+          if [ -f package-lock.json ]; then
+            rc=0
+            npm audit --json > "$RUNNER_TEMP/aud/npm.json" || rc=$?
+            # npm audit sai com 1 quando há vulnerabilidade; outros códigos são erro da ferramenta.
+            [ "$rc" -le 1 ] || { echo "npm audit falhou (rc=$rc)"; exit "$rc"; }
+          fi
+
+      - name: pip-audit
+        run: |
+          if [ -f requirements.txt ]; then
+            # venv fora da árvore: o python3 do sistema não aceita instalação global e, com -I, perde o user site.
+            python3 -I -m venv "$RUNNER_TEMP/pip-audit"
+            "$RUNNER_TEMP/pip-audit/bin/python" -I -m pip install --quiet --disable-pip-version-check \
+              --require-hashes --only-binary :all: -r scripts/ci/requirements-pip-audit.txt
+            rc=0
+            "$RUNNER_TEMP/pip-audit/bin/pip-audit" -r requirements.txt -f json -o "$RUNNER_TEMP/aud/pip.json" || rc=$?
+            [ "$rc" -le 1 ] || { echo "pip-audit falhou (rc=$rc)"; exit "$rc"; }
+          fi
+
+      - name: OSV-Scanner (lockfiles de todos os ecossistemas)
+        run: |
+          # Imagem oficial; ao adotar, fixe também por digest (@sha256:...) como as demais imagens.
+          rc=0
+          docker run --rm -v "$PWD:/src:ro" ghcr.io/google/osv-scanner:v1.9.2 \
+            -r --format json /src > "$RUNNER_TEMP/aud/osv.json" || rc=$?
+          # 0 = limpo; 1 = vulnerabilidades; 128 = nenhum pacote encontrado.
+          [ "$rc" -le 1 ] || [ "$rc" -eq 128 ] || { echo "osv-scanner falhou (rc=$rc)"; exit "$rc"; }
+
+      - name: Classificar severidade e resumir
+        id: classificar
+        run: |
+          args=()
+          for f in npm pip osv; do
+            [ -s "$RUNNER_TEMP/aud/$f.json" ] && args+=("--$f" "$RUNNER_TEMP/aud/$f.json")
+          done
+          sev="$(python3 scripts/atualizar-dependencias.py severidade "${args[@]}")"
+          echo "severidade=$sev" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Auditoria de dependências"
+            echo
+            echo "Severidade máxima: **$sev**"
+            echo
+            echo "Auditores: npm audit, pip-audit, OSV-Scanner (conforme manifests encontrados)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: auditoria-dependencias
+          path: ${{ runner.temp }}/aud
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Falhar em severidade alta ou crítica
+        env:
+          SEV: ${{ steps.classificar.outputs.severidade }}
+        run: |
+          case "$SEV" in
+            alta|critica) echo "Severidade $SEV: corrigir antes de integrar."; exit 1 ;;
+          esac
+
+  # Só escreve (PR/issue) em agendamento ou disparo manual; nunca em pull_request.
+  corrigir:
+    name: corrigir
+    needs: auditoria
+    if: >-
+      ${{ !cancelled() && github.event_name != 'pull_request'
+      && (needs.auditoria.outputs.severidade == 'alta' || needs.auditoria.outputs.severidade == 'critica'
+      || needs.auditoria.outputs.severidade == 'moderada') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ secrets.DEPS_TOKEN || github.token }}
+      SEVERIDADE: ${{ needs.auditoria.outputs.severidade }}
+      BASE_DEV: dev
+      BASE_PRODUCAO: main
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Credencial git apenas para o push
+        run: gh auth setup-git
+
+      - name: Abrir/atualizar issue (somente crítico)
+        if: ${{ env.SEVERIDADE == 'critica' }}
+        run: |
+          gh label create seguranca-critica --color B60205 --description "Vulnerabilidade crítica em dependência" 2>/dev/null || true
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          num="$(gh issue list --label seguranca-critica --state open --json number --jq '.[0].number // empty')"
+          corpo="Auditoria diária encontrou vulnerabilidade **crítica**. Detalhe: $url"
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body "$corpo"
+          else
+            gh issue create --title "Vulnerabilidade crítica em dependência" --body "$corpo" --label seguranca-critica
+          fi
+
+      - name: Abrir PRs de correção (dev; main também se crítico)
+        run: >-
+          python3 scripts/atualizar-dependencias.py atualizar
+          --severidade "$SEVERIDADE" --dev "$BASE_DEV" --producao "$BASE_PRODUCAO"
