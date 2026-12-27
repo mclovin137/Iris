@@ -36,16 +36,16 @@ type Entrada struct {
 }
 
 type Removido struct {
-	Modelo string `json:"modelo"`
-	Motivo string `json:"motivo"`
+	Modelo string
+	Motivo string
 }
 
 type Decisao struct {
-	Perfil    string     `json:"perfil"`
-	Versao    string     `json:"versao"`
-	Cadeia    []string   `json:"cadeia"`
-	Removidos []Removido `json:"removidos"`
-	Canario   bool       `json:"canario"`
+	Perfil    string
+	Versao    string
+	Cadeia    []string
+	Removidos []Removido
+	Canario   bool
 }
 
 // Decidir filtra a cadeia do perfil na ordem declarada e registra por que cada modelo saiu.

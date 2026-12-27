@@ -7,9 +7,9 @@ const AmostraMinima = 30
 
 // Faixa é a proporção com intervalo de 95% (Wilson), que não exagera em amostra pequena.
 type Faixa struct {
-	Valor  float64 `json:"valor"`
-	Minimo float64 `json:"minimo"`
-	Maximo float64 `json:"maximo"`
+	Valor  float64
+	Minimo float64
+	Maximo float64
 }
 
 // Aprovar calcula a faixa; sem avaliação devolve nil, não zero.
@@ -26,12 +26,12 @@ func Aprovar(uteis, total int) *Faixa {
 
 // Veredito responde qual modelo atende melhor um perfil.
 type Veredito struct {
-	Perfil    string `json:"perfil"`
-	Melhor    string `json:"melhor,omitempty"`
-	Situacao  string `json:"situacao"` // decidido, empate, amostra_insuficiente
-	Avaliacao int    `json:"avaliacoes"`
+	Perfil    string
+	Melhor    string
+	Situacao  string // decidido, empate, amostra_insuficiente
+	Avaliacao int
 	// SemAmostra lista os modelos que ficaram fora da comparação.
-	SemAmostra []string `json:"sem_amostra,omitempty"`
+	SemAmostra []string
 }
 
 // Comparar só aponta um melhor quando as faixas não se cruzam. É relatório: nada muda sozinho.

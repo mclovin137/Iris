@@ -123,7 +123,7 @@ func (d *ChamadaDAO) Avaliar(ctx context.Context, cliente string, a registro.Ava
 		SELECT id, $3 FROM chamada WHERE id = $1 AND cliente = $2 AND modelo <> ''
 		ON CONFLICT (chamada_id) DO UPDATE SET util = excluded.util, criado_em = now()`, a.ChamadaID, cliente, a.Util)
 	if err == nil && r.RowsAffected() == 0 {
-		return ErrChamada
+		return registro.ErrChamada
 	}
 	return err
 }

@@ -60,22 +60,22 @@ type Avaliacao struct {
 
 // Uso resume um perfil e um modelo em um período.
 type Uso struct {
-	Perfil        string   `json:"perfil"`
-	Modelo        string   `json:"modelo"`
-	Pedidos       int      `json:"pedidos"`
-	Sucessos      int      `json:"sucessos"`
-	Degradados    int      `json:"degradados"`
-	Cancelados    int      `json:"cancelados"`
-	P50MS         *float64 `json:"p50_ms"`
-	P95MS         *float64 `json:"p95_ms"`
-	PrimeiroP95MS *float64 `json:"primeiro_token_p95_ms"`
-	TokensEntrada int64    `json:"tokens_entrada"`
-	TokensSaida   int64    `json:"tokens_saida"`
-	CustoUSD      *float64 `json:"custo_usd"`
-	SemCusto      int      `json:"pedidos_sem_custo"`
-	Uteis         int      `json:"uteis"`
-	Avaliacoes    int      `json:"avaliacoes"`
-	Aprovacao     *Faixa   `json:"aprovacao"`
+	Perfil        string
+	Modelo        string
+	Pedidos       int
+	Sucessos      int
+	Degradados    int
+	Cancelados    int
+	P50MS         *float64
+	P95MS         *float64
+	PrimeiroP95MS *float64
+	TokensEntrada int64
+	TokensSaida   int64
+	CustoUSD      *float64
+	SemCusto      int
+	Uteis         int
+	Avaliacoes    int
+	Aprovacao     *Faixa
 }
 
 var reID = regexp.MustCompile(`^[0-9a-f]{32}$`)

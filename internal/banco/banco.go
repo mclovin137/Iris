@@ -11,9 +11,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-
-	"github.com/mclovin137/Iris/internal/acesso"
-	"github.com/mclovin137/Iris/internal/registro"
 )
 
 //go:embed migracoes/*.sql
@@ -25,26 +22,6 @@ const (
 	DiasChamada  = 365
 	DiasJob      = 30
 )
-
-// ErrChamada cobre chamada inexistente e chamada de outro cliente: a resposta não diz qual.
-var ErrChamada = errors.New("chamada não encontrada")
-
-// Repositorio é o que a API e a ponte precisam.
-type Repositorio interface {
-	acesso.Fonte
-	acesso.Consumo
-	registro.Gravador
-	Avaliar(ctx context.Context, cliente string, a registro.Avaliacao) error
-	Uso(ctx context.Context, dias int) ([]registro.Uso, error)
-	CriarCliente(ctx context.Context, c acesso.Cliente, hash string) error
-	RevogarCliente(ctx context.Context, nome string, soAntigas bool) (int, error)
-	ListarClientes(ctx context.Context) ([]acesso.Cliente, error)
-	ClientePorNome(ctx context.Context, nome string) (acesso.Cliente, error)
-	Pronto(ctx context.Context) error
-	Perdidos() int64
-	Limpar(ctx context.Context) error
-	Fechar()
-}
 
 // Postgres reúne os DAOs de um banco. Só este pacote fala SQL (scripts/ci/architecture-review.sh).
 type Postgres struct {

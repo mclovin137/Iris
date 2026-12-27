@@ -30,6 +30,17 @@ type Cliente struct {
 	Revogada bool
 }
 
+// Situacao resume a chave para a listagem.
+func (c Cliente) Situacao(agora time.Time) string {
+	if c.Revogada {
+		return "revogada"
+	}
+	if c.ExpiraEm != nil && agora.After(*c.ExpiraEm) {
+		return "expirada"
+	}
+	return "ativa"
+}
+
 // PodeUsar confere o escopo da chave pelo nome canônico do perfil.
 func (c Cliente) PodeUsar(perfil string) bool {
 	return c.Tipo == Produto && slices.Contains(c.Perfis, perfil)
@@ -43,8 +54,8 @@ var (
 	validadeMem = 5 * time.Second
 )
 
-// Fonte busca o cliente pelo hash da chave; devolve ErrAusente se não existir.
-type Fonte interface {
+// ClienteDAO busca o cliente pelo hash da chave; devolve ErrAusente se não existir.
+type ClienteDAO interface {
 	ClientePorHash(ctx context.Context, hash string) (Cliente, error)
 }
 
@@ -68,16 +79,18 @@ type lembrado struct {
 }
 
 // Porteiro confere chaves com uma memória curta, para não consultar o banco em todo pedido.
-// Uma chave revogada deixa de valer em até 5 segundos.
+//
+// Chave da memória: hash da chave. Prazo: 5 segundos. Invalidação: só pelo prazo, porque quem revoga é
+// outro processo (iris chave revogar); por isso uma chave revogada ainda vale por até 5 segundos.
 type Porteiro struct {
-	Fonte Fonte
+	Fonte ClienteDAO
 	Agora func() time.Time
 
 	mu sync.Mutex
 	m  map[string]lembrado
 }
 
-func NovoPorteiro(f Fonte) *Porteiro {
+func NovoPorteiro(f ClienteDAO) *Porteiro {
 	return &Porteiro{Fonte: f, Agora: time.Now, m: map[string]lembrado{}}
 }
 

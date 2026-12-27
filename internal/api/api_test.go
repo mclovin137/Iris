@@ -97,7 +97,7 @@ func montar(t *testing.T, perfis ...string) *amb {
 	sv := &proxy.Servico{Vigia: vigia, Precos: &custo.Tabela{}, Gravador: metricas, Cache: cache.Novo(100, 1<<20), Cotas: acesso.NovasCotas(a.mem),
 		Executor: &proxy.Executor{Provedores: provedor.NovosClientes(), Disjuntores: a.disj, Filas: filas}}
 	cs := &consulta.Consultas{Vigia: vigia, Disjuntores: a.disj, Filas: filas, Precos: &custo.Tabela{}, Usos: a.mem}
-	a.servidor = &api.Servidor{Servico: sv, Porteiro: acesso.NovoPorteiro(a.mem), Repo: a.mem, Consultas: cs, Metricas: metricas,
+	a.servidor = &api.Servidor{Servico: sv, Porteiro: acesso.NovoPorteiro(a.mem), Banco: a.mem, Avaliar: &registro.AvaliarRespostaActor{DAO: a.mem}, Consultas: cs, Metricas: metricas,
 		MCP: ponte.Handler(ponte.Servidor(cs, "teste")), Painel: painel.Handler(), OrigemPainel: "https://painel.exemplo"}
 	h := httptest.NewServer(a.servidor.Rotas())
 	t.Cleanup(h.Close)

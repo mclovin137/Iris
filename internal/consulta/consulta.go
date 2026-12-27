@@ -14,13 +14,13 @@ import (
 	"github.com/mclovin137/Iris/internal/rota"
 )
 
-// Usos lê as medidas agregadas.
-type Usos interface {
+// UsoDAO lê as medidas agregadas.
+type UsoDAO interface {
 	Uso(ctx context.Context, dias int) ([]registro.Uso, error)
 }
 
-// Jobs conta os jobs ativos; nil quando não há banco.
-type Jobs interface {
+// JobDAO conta os jobs ativos; nil quando não há banco.
+type JobDAO interface {
 	Contagem(ctx context.Context) (map[string]int, error)
 }
 
@@ -29,8 +29,8 @@ type Consultas struct {
 	Disjuntores *resiliencia.Disjuntores
 	Filas       *resiliencia.Filas
 	Precos      *custo.Tabela
-	Usos        Usos
-	Jobs        Jobs
+	Usos        UsoDAO
+	Jobs        JobDAO
 	Nomes       *Nomes
 }
 
@@ -110,6 +110,11 @@ func (c *Consultas) Uso(ctx context.Context, dias int) (UsoDTO, error) {
 	return usoDTO(dias, u), err
 }
 
+// IntegracaoProvedor lista o que um provedor oferece hoje.
+type IntegracaoProvedor interface {
+	Modelos(ctx context.Context, p perfil.Provedor) (map[string]bool, error)
+}
+
 // Nomes guarda a última verificação dos nomes de modelo nos provedores.
 type Nomes struct {
 	mu sync.Mutex
@@ -129,7 +134,7 @@ func (n *Nomes) Existe(id string) *bool {
 }
 
 // Verificar compara a configuração com a lista de cada provedor e devolve os que sumiram.
-func (n *Nomes) Verificar(ctx context.Context, cfg *perfil.Config, cs *provedor.Clientes) (sumidos []string, falhas map[string]error) {
+func (n *Nomes) Verificar(ctx context.Context, cfg *perfil.Config, cs IntegracaoProvedor) (sumidos []string, falhas map[string]error) {
 	novo, falhas := map[string]bool{}, map[string]error{}
 	sem := SemChave(cfg)
 	for nome, p := range cfg.Provedores {

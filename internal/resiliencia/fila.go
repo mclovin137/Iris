@@ -117,8 +117,8 @@ func (f *Filas) saida(q *fila, limite int) func() {
 }
 
 type Ocupacao struct {
-	EmUso     int `json:"em_uso"`
-	Esperando int `json:"esperando"`
+	EmUso     int
+	Esperando int
 }
 
 // Estado fotografa as filas já usadas.

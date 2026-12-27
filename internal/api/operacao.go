@@ -10,7 +10,7 @@ import (
 func (s *Servidor) pronto(w http.ResponseWriter, r *http.Request) {
 	ctx, cancelar := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancelar()
-	if err := s.Repo.Pronto(ctx); err != nil {
+	if err := s.Banco.Pronto(ctx); err != nil {
 		falhar(w, 503, "banco_fora", "banco indisponível")
 		return
 	}

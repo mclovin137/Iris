@@ -2,14 +2,15 @@
 package api
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 
 	"github.com/mclovin137/Iris/internal/acesso"
-	"github.com/mclovin137/Iris/internal/banco"
 	"github.com/mclovin137/Iris/internal/consulta"
 	"github.com/mclovin137/Iris/internal/job"
 	"github.com/mclovin137/Iris/internal/proxy"
+	"github.com/mclovin137/Iris/internal/registro"
 	"github.com/mclovin137/Iris/internal/telemetria"
 )
 
@@ -20,11 +21,17 @@ const (
 	maxPequeno  = 4 << 10
 )
 
+// Prontidao diz se dá para atender agora.
+type Prontidao interface {
+	Pronto(ctx context.Context) error
+}
+
 // Servidor reúne o que as rotas usam. CriarJob e VerJob são nil sem banco.
 type Servidor struct {
 	Servico   *proxy.Servico
 	Porteiro  *acesso.Porteiro
-	Repo      banco.Repositorio
+	Banco     Prontidao
+	Avaliar   *registro.AvaliarRespostaActor
 	CriarJob  *job.CriarJobActor
 	VerJob    *job.VerJobActor
 	Consultas *consulta.Consultas

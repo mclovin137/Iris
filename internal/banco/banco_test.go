@@ -10,6 +10,7 @@ import (
 	"github.com/mclovin137/Iris/internal/acesso"
 	"github.com/mclovin137/Iris/internal/banco"
 	"github.com/mclovin137/Iris/internal/banco/bancoteste"
+	"github.com/mclovin137/Iris/internal/consulta"
 	"github.com/mclovin137/Iris/internal/custo"
 	"github.com/mclovin137/Iris/internal/registro"
 )
@@ -33,22 +34,29 @@ func chamadas() []registro.Chamada {
 	return cs
 }
 
+type medidas interface {
+	registro.Gravador
+	registro.AvaliacaoDAO
+	consulta.UsoDAO
+	Perdidos() int64
+}
+
 // Os dois repositórios precisam responder igual.
 func TestMemoriaEPostgresConcordam(t *testing.T) {
 	pg, mem := bancoteste.Novo(t), banco.NovaMemoria()
 	cs := chamadas()
 	var saidas []string
-	for _, r := range []banco.Repositorio{pg, mem} {
+	for _, r := range []medidas{pg, mem} {
 		for _, c := range cs {
 			r.Gravar(c)
 		}
 		for i, c := range cs[:20] {
 			err := r.Avaliar(t.Context(), "horatio", registro.Avaliacao{ChamadaID: c.ID, Util: i%3 != 0})
-			if (c.Modelo == "") != errors.Is(err, banco.ErrChamada) {
+			if (c.Modelo == "") != errors.Is(err, registro.ErrChamada) {
 				t.Fatal(i, err)
 			}
 		}
-		if err := r.Avaliar(t.Context(), "outro", registro.Avaliacao{ChamadaID: cs[0].ID}); !errors.Is(err, banco.ErrChamada) {
+		if err := r.Avaliar(t.Context(), "outro", registro.Avaliacao{ChamadaID: cs[0].ID}); !errors.Is(err, registro.ErrChamada) {
 			t.Fatal("outro cliente avaliou", err)
 		}
 		u, err := r.Uso(t.Context(), 7)

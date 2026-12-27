@@ -17,8 +17,8 @@ var (
 // ChaveCota é o consumo de um cliente em um perfil, em um mês (AAAA-MM, UTC).
 type ChaveCota struct{ Cliente, Perfil, Mes string }
 
-// Consumo guarda os tokens do mês fora do processo.
-type Consumo interface {
+// CotaDAO guarda os tokens do mês fora do processo.
+type CotaDAO interface {
 	LerConsumo(ctx context.Context, k ChaveCota) (int64, error)
 	SomarConsumo(ctx context.Context, k ChaveCota, tokens int64) error
 }
@@ -34,14 +34,14 @@ type conta struct {
 // Cotas reserva antes e acerta depois, para que pedidos simultâneos não passem juntos do limite.
 // Vale para uma instância; com duas, o contador precisa sair da memória (ADR 0003).
 type Cotas struct {
-	Consumo Consumo
+	Consumo CotaDAO
 	Agora   func() time.Time
 
 	mu sync.Mutex
 	m  map[ChaveCota]*conta
 }
 
-func NovasCotas(c Consumo) *Cotas {
+func NovasCotas(c CotaDAO) *Cotas {
 	return &Cotas{Consumo: c, Agora: time.Now, m: map[ChaveCota]*conta{}}
 }
 

@@ -9,6 +9,7 @@ import (
 	"github.com/mclovin137/Iris/internal/acesso"
 	"github.com/mclovin137/Iris/internal/job"
 	"github.com/mclovin137/Iris/internal/proxy"
+	"github.com/mclovin137/Iris/internal/registro"
 )
 
 func responder(w http.ResponseWriter, status int, v any) {
@@ -46,6 +47,10 @@ func traduzir(w http.ResponseWriter, id string, err error) {
 		falhar(w, 429, "limite_de_pedidos", err.Error())
 	case errors.Is(err, acesso.ErrTokens):
 		falhar(w, 429, "limite_de_tokens", err.Error())
+	case errors.Is(err, registro.ErrID):
+		falhar(w, 400, "avaliacao_invalida", avaliacaoInvalida)
+	case errors.Is(err, registro.ErrChamada):
+		falhar(w, 404, "chamada_nao_encontrada", "não há resposta de modelo com este id para este cliente")
 	case errors.Is(err, job.ErrTentativas):
 		falhar(w, 400, "max_tentativas_invalido", err.Error())
 	case errors.Is(err, job.ErrEsquema):

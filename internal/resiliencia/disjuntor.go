@@ -122,9 +122,9 @@ func (d *Disjuntores) Pausar(modelo string, por time.Duration) {
 }
 
 type Saude struct {
-	Situacao string     `json:"situacao"`
-	Falhas   int        `json:"falhas_seguidas"`
-	PausaAte *time.Time `json:"pausa_ate,omitempty"`
+	Situacao string
+	Falhas   int
+	PausaAte *time.Time
 }
 
 // Saude fotografa o estado de um modelo.

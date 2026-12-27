@@ -78,6 +78,17 @@ func (e *Entregador) Conferir(endereco string) error {
 	return nil
 }
 
+// Cadastrar confere segredo e endereço antes de o cliente existir, e devolve o segredo dele.
+func (e *Entregador) Cadastrar(cliente, endereco string) (string, error) {
+	if len(e.Segredo) < MinSegredo {
+		return "", fmt.Errorf("defina IRIS_SEGREDO_WEBHOOK com pelo menos %d caracteres", MinSegredo)
+	}
+	if err := e.Conferir(endereco); err != nil {
+		return "", fmt.Errorf("%w: use https e inclua o host em hosts_webhook", err)
+	}
+	return e.SegredoDe(cliente), nil
+}
+
 // SegredoDe deriva o segredo do cliente, para o dono cadastrar no sistema que recebe.
 func (e *Entregador) SegredoDe(cliente string) string {
 	m := hmac.New(sha256.New, e.Segredo)

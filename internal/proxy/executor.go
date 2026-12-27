@@ -24,9 +24,16 @@ var errPrazo = errors.New("prazo da tentativa")
 // Invalido é a resposta que chegou, mas não segue o formato pedido.
 const Invalido = "formato_invalido"
 
+// IntegracaoProvedor fala com os modelos; provedor.Clientes a atende.
+type IntegracaoProvedor interface {
+	Abrir(ctx context.Context, p perfil.Provedor, corpo []byte) (*provedor.Fluxo, error)
+	Inteira(ctx context.Context, p perfil.Provedor, corpo []byte) (*provedor.Resposta, error)
+	Vetor(ctx context.Context, p perfil.Provedor, modelo, texto string) ([]float32, error)
+}
+
 // Executor tenta os modelos na ordem da cadeia.
 type Executor struct {
-	Provedores  *provedor.Clientes
+	Provedores  IntegracaoProvedor
 	Disjuntores *resiliencia.Disjuntores
 	Filas       *resiliencia.Filas
 }

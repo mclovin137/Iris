@@ -94,27 +94,19 @@ func servir(ctx context.Context, amb ambiente) error {
 	consultas := &consulta.Consultas{Vigia: vigia, Disjuntores: disj, Filas: filas, Precos: precos, Usos: repo, Nomes: nomes}
 	metricas.Medidores = func(w io.Writer) { medidores(w, vigia, disj, filas, repo) }
 
-	var criarJob *job.CriarJobActor
-	var verJob *job.VerJobActor
+	s := &api.Servidor{Servico: servico, Porteiro: acesso.NovoPorteiro(repo), Banco: repo, Avaliar: &registro.AvaliarRespostaActor{DAO: repo},
+		Consultas: consultas, Metricas: metricas, MCP: ponte.Handler(ponte.Servidor(consultas, versao)), Painel: painel.Handler(), OrigemPainel: amb.OrigemPainel}
 	if pg != nil {
 		if err := conferirSegredo(ctx, amb, repo); err != nil {
 			pararFundo()
 			return err
 		}
-		consultas.Jobs = pg.Jobs
-		resultados := job.NovosResultados()
-		criarJob, verJob = &job.CriarJobActor{DAO: pg.Jobs, Vigia: vigia}, &job.VerJobActor{DAO: pg.Jobs, Resultados: resultados}
-		jobs := &job.Trabalhadores{Fila: pg.Jobs, Vigia: vigia, N: amb.Trabalhadores, Intervalo: 500 * time.Millisecond,
-			ProcessarJobActor: &job.ProcessarJobActor{DAO: pg.Jobs, Servico: servico, Clientes: repo, Resultados: resultados,
-				Posse: time.Minute, Recuo: job.RecuoPadrao, EsperaCota: 15 * time.Second,
-				Entregador: job.NovoEntregador([]byte(amb.SegredoWebhook), func() []string { return vigia.Atual().HostsWebhook }, amb.WebhookInterno)}}
+		jobs := montarJobs(amb, s, pg)
 		tarefas.Go(func() { jobs.Rodar(ctx) })
 	}
 	tarefas.Go(func() { vigia.Vigiar(fundo, 2*time.Second) })
 	tarefas.Go(func() { diaria(fundo, vigia, nomes, provedores, repo) })
 
-	s := &api.Servidor{Servico: servico, Porteiro: acesso.NovoPorteiro(repo), Repo: repo, CriarJob: criarJob, VerJob: verJob, Consultas: consultas,
-		Metricas: metricas, MCP: ponte.Handler(ponte.Servidor(consultas, versao)), Painel: painel.Handler(), OrigemPainel: amb.OrigemPainel}
 	slog.Info("Íris no ar", "endereco", amb.Endereco, "versao_config", vigia.Atual().Hash, "banco", pg != nil)
 	err = escutar(ctx, &http.Server{Addr: amb.Endereco, Handler: s.Rotas(), ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 16 << 10})
@@ -124,8 +116,34 @@ func servir(ctx context.Context, amb ambiente) error {
 	return err
 }
 
+// montarJobs liga as rotas e o painel aos jobs e devolve a rotina que os executa.
+func montarJobs(amb ambiente, s *api.Servidor, pg *banco.Postgres) *job.Trabalhadores {
+	vigia, resultados := s.Servico.Vigia, job.NovosResultados()
+	s.CriarJob = &job.CriarJobActor{DAO: pg.Jobs, Vigia: vigia}
+	s.VerJob = &job.VerJobActor{DAO: pg.Jobs, Resultados: resultados}
+	s.Consultas.Jobs = pg.Jobs
+	processar := &job.ProcessarJobActor{DAO: pg.Jobs, Servico: s.Servico, Clientes: pg, Resultados: resultados,
+		Posse: time.Minute, Recuo: job.RecuoPadrao, EsperaCota: 15 * time.Second,
+		Entregador: job.NovoEntregador([]byte(amb.SegredoWebhook), func() []string { return vigia.Atual().HostsWebhook }, amb.WebhookInterno)}
+	return &job.Trabalhadores{ProcessarJobActor: processar, Fila: pg.Jobs, Vigia: vigia, N: amb.Trabalhadores, Intervalo: 500 * time.Millisecond}
+}
+
+// repositorio é o que o comando usa do PostgreSQL ou da memória. Cada pacote declara só a sua parte.
+type repositorio interface {
+	acesso.ClienteDAO
+	acesso.CotaDAO
+	registro.Gravador
+	registro.AvaliacaoDAO
+	consulta.UsoDAO
+	ListarClientes(ctx context.Context) ([]acesso.Cliente, error)
+	Pronto(ctx context.Context) error
+	Perdidos() int64
+	Limpar(ctx context.Context) error
+	Fechar()
+}
+
 // conferirSegredo recusa a subida se uma entrega fosse sair com assinatura forjável.
-func conferirSegredo(ctx context.Context, amb ambiente, repo banco.Repositorio) error {
+func conferirSegredo(ctx context.Context, amb ambiente, repo repositorio) error {
 	if len(amb.SegredoWebhook) >= job.MinSegredo {
 		return nil
 	}
@@ -141,7 +159,7 @@ func conferirSegredo(ctx context.Context, amb ambiente, repo banco.Repositorio) 
 	return nil
 }
 
-func abrirRepositorio(ctx context.Context, amb ambiente) (banco.Repositorio, *banco.Postgres, error) {
+func abrirRepositorio(ctx context.Context, amb ambiente) (repositorio, *banco.Postgres, error) {
 	if amb.BancoURL != "" {
 		pg, err := banco.AbrirPostgres(ctx, amb.BancoURL)
 		return pg, pg, err
@@ -168,7 +186,7 @@ func escutar(ctx context.Context, s *http.Server) error {
 }
 
 // diaria confere os nomes dos modelos e aplica os prazos de guarda, ao subir e a cada 24 horas.
-func diaria(ctx context.Context, v *perfil.Vigia, n *consulta.Nomes, c *provedor.Clientes, r banco.Repositorio) {
+func diaria(ctx context.Context, v *perfil.Vigia, n *consulta.Nomes, c *provedor.Clientes, r repositorio) {
 	for {
 		sumidos, falhas := n.Verificar(ctx, v.Atual(), c)
 		for _, id := range sumidos {
@@ -188,7 +206,7 @@ func diaria(ctx context.Context, v *perfil.Vigia, n *consulta.Nomes, c *provedor
 	}
 }
 
-func medidores(w io.Writer, v *perfil.Vigia, d *resiliencia.Disjuntores, f *resiliencia.Filas, r banco.Repositorio) {
+func medidores(w io.Writer, v *perfil.Vigia, d *resiliencia.Disjuntores, f *resiliencia.Filas, r repositorio) {
 	fmt.Fprintln(w, "# TYPE iris_modelo_bloqueado gauge")
 	bloqueados := d.Bloqueados()
 	for id := range v.Atual().Modelos {

@@ -13,7 +13,7 @@ declare -A pode=(
     [telemetria]="registro"
     [consulta]="custo perfil provedor registro resiliencia rota"
     [ponte]="consulta"
-    [api]="acesso banco consulta job proxy registro telemetria"
+    [api]="acesso consulta job proxy registro telemetria"
 )
 erros=0
 while read -r pacote importados; do
