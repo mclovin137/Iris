@@ -70,101 +70,125 @@ type retorno struct {
 // abrir devolve o primeiro modelo com conteúdo. O prazo é um só para o pedido: cada tentativa recebe
 // a parte que sobra dividida pelos modelos que faltam.
 func (x *Executor) abrir(ctx context.Context, p plano) (*aberta, []registro.Tentativa, error) {
+	c := x.novaCorrida(p)
+	c.iniciar(ctx)
+	for c.emVoo > 0 {
+		select {
+		case <-ctx.Done():
+			c.sair("")
+			return nil, c.feitas, ctx.Err()
+		case <-c.segunda:
+			c.segunda = nil
+			c.iniciar(ctx)
+		case r := <-c.chegada:
+			if c.receber(r) {
+				return r.a, c.feitas, nil
+			}
+			if c.emVoo == 0 {
+				c.iniciar(ctx)
+			}
+		}
+	}
+	c.sair("")
+	if len(c.feitas) > 0 && c.recusados == len(c.feitas) {
+		return nil, c.feitas, ErrRecusado
+	}
+	return nil, c.feitas, ErrSemModelo
+}
+
+// corrida acompanha as tentativas de um pedido. Só a goroutine de abrir mexe nela; as tentativas
+// respondem por chegada.
+type corrida struct {
+	x         *Executor
+	p         plano
+	cands     []rota.Candidato
+	est       rota.Estado
+	feitas    []registro.Tentativa
+	emVoo     int
+	recusados int
+	segunda   <-chan time.Time
+	chegada   chan retorno
+	cancelar  map[string]context.CancelFunc
+	abertas   map[string]time.Time
+}
+
+func (x *Executor) novaCorrida(p plano) *corrida {
 	cands := make([]rota.Candidato, len(p.cadeia))
 	for i, m := range p.cadeia {
 		cands[i] = rota.Candidato{Modelo: m, Provedor: p.cfg.Modelos[m].Provedor}
 	}
-	var (
-		est       rota.Estado
-		feitas    = []registro.Tentativa{}
-		emVoo     int
-		recusados int
-		segunda   <-chan time.Time
-		chegada   = make(chan retorno, len(cands))
-		cancelar  = map[string]context.CancelFunc{}
-		abertas   = map[string]time.Time{}
-	)
-	iniciar := func() bool {
-		c, ok := rota.Proximo(cands, est, time.Now(), rota.PoliticaPadrao)
-		sobra := time.Until(p.limite)
-		if !ok || sobra <= 0 {
-			return false
-		}
-		faltam := min(len(cands), rota.PoliticaPadrao.MaxTentativas) - len(est.Tentativas)
-		est.Tentativas = append(est.Tentativas, c)
-		emVoo++
-		prazo := sobra / time.Duration(max(1, faltam))
-		if p.perfil.SegundaTentativa > 0 {
-			prazo = sobra // o próximo já começa em paralelo; não é preciso derrubar este
-		}
-		propria, parar := context.WithCancel(ctx)
-		cancelar[c.Modelo], abertas[c.Modelo] = parar, time.Now()
-		go func() {
-			t := time.Now()
-			a, err := x.tentar(propria, p, c, prazo)
-			chegada <- retorno{a, c, err, time.Since(t).Milliseconds()}
-		}()
-		if d := p.perfil.SegundaTentativa.D(); d > 0 {
-			segunda = time.After(d)
-		}
+	return &corrida{x: x, p: p, cands: cands, feitas: []registro.Tentativa{}, chegada: make(chan retorno, len(cands)),
+		cancelar: map[string]context.CancelFunc{}, abertas: map[string]time.Time{}}
+}
+
+// iniciar chama o próximo modelo, se houver um e ainda sobrar prazo.
+func (c *corrida) iniciar(ctx context.Context) {
+	cand, ok := rota.Proximo(c.cands, c.est, time.Now(), rota.PoliticaPadrao)
+	sobra := time.Until(c.p.limite)
+	if !ok || sobra <= 0 {
+		return
+	}
+	faltam := min(len(c.cands), rota.PoliticaPadrao.MaxTentativas) - len(c.est.Tentativas)
+	c.est.Tentativas = append(c.est.Tentativas, cand)
+	c.emVoo++
+	prazo := sobra / time.Duration(max(1, faltam))
+	if c.p.perfil.SegundaTentativa > 0 {
+		prazo = sobra // o próximo já começa em paralelo; não é preciso derrubar este
+	}
+	propria, parar := context.WithCancel(ctx)
+	c.cancelar[cand.Modelo], c.abertas[cand.Modelo] = parar, time.Now()
+	go func() {
+		t := time.Now()
+		a, err := c.x.tentar(propria, c.p, cand, prazo)
+		c.chegada <- retorno{a, cand, err, time.Since(t).Milliseconds()}
+	}()
+	if d := c.p.perfil.SegundaTentativa.D(); d > 0 {
+		c.segunda = time.After(d)
+	}
+}
+
+// receber registra o fim de uma tentativa e diz se ela venceu.
+func (c *corrida) receber(r retorno) bool {
+	c.emVoo--
+	delete(c.abertas, r.c.Modelo)
+	if r.err == nil {
+		c.feitas = append(c.feitas, registro.Tentativa{Modelo: r.c.Modelo, Resultado: registro.OK, DuracaoMS: r.ms})
+		c.sair(r.c.Modelo)
+		soltar, parar := r.a.encerra, c.cancelar[r.c.Modelo]
+		r.a.encerra = func(e error) { soltar(e); parar() }
 		return true
 	}
-	// sair cancela quem perdeu e recolhe quem ainda chegar, para não vazar conexão.
-	sair := func(venceu string) {
-		for m, parar := range cancelar {
-			if m != venceu {
-				parar()
-			}
-		}
-		// Quem foi cancelado no meio pode ter gasto a entrada: conta na cota.
-		for m, desde := range abertas {
-			feitas = append(feitas, registro.Tentativa{Modelo: m, Resultado: registro.Cancelado,
-				DuracaoMS: time.Since(desde).Milliseconds(), Tokens: p.tokens})
-		}
-		if n := emVoo; n > 0 {
-			go func() {
-				for range n {
-					if r := <-chegada; r.a != nil {
-						r.a.encerra(context.Canceled)
-					}
-				}
-			}()
+	tipo := tipoDe(r.err)
+	if tipo == provedor.Recusado {
+		c.recusados++
+	}
+	c.feitas = append(c.feitas, registro.Tentativa{Modelo: r.c.Modelo, Resultado: tipo, DuracaoMS: r.ms, Tokens: gasto(r.err, c.p.tokens)})
+	return false
+}
+
+// sair cancela quem perdeu e recolhe quem ainda chegar, para não vazar conexão.
+func (c *corrida) sair(venceu string) {
+	for m, parar := range c.cancelar {
+		if m != venceu {
+			parar()
 		}
 	}
-	iniciar()
-	for emVoo > 0 {
-		select {
-		case <-ctx.Done():
-			sair("")
-			return nil, feitas, ctx.Err()
-		case <-segunda:
-			segunda = nil
-			iniciar()
-		case r := <-chegada:
-			emVoo--
-			delete(abertas, r.c.Modelo)
-			if r.err == nil {
-				feitas = append(feitas, registro.Tentativa{Modelo: r.c.Modelo, Resultado: registro.OK, DuracaoMS: r.ms})
-				sair(r.c.Modelo)
-				soltar, parar := r.a.encerra, cancelar[r.c.Modelo]
-				r.a.encerra = func(e error) { soltar(e); parar() }
-				return r.a, feitas, nil
-			}
-			tipo := tipoDe(r.err)
-			if tipo == provedor.Recusado {
-				recusados++
-			}
-			feitas = append(feitas, registro.Tentativa{Modelo: r.c.Modelo, Resultado: tipo, DuracaoMS: r.ms, Tokens: gasto(r.err, p.tokens)})
-			if emVoo == 0 {
-				iniciar()
+	// Quem foi cancelado no meio pode ter gasto a entrada: conta na cota.
+	for m, desde := range c.abertas {
+		c.feitas = append(c.feitas, registro.Tentativa{Modelo: m, Resultado: registro.Cancelado,
+			DuracaoMS: time.Since(desde).Milliseconds(), Tokens: c.p.tokens})
+	}
+	n, chegada := c.emVoo, c.chegada
+	if n == 0 {
+		return
+	}
+	go func() {
+		for range n {
+			if r := <-chegada; r.a != nil {
+				r.a.encerra(context.Canceled)
 			}
 		}
-	}
-	sair("")
-	if len(feitas) > 0 && recusados == len(feitas) {
-		return nil, feitas, ErrRecusado
-	}
-	return nil, feitas, ErrSemModelo
+	}()
 }
 
 // gasto estima os tokens de uma tentativa perdida. Recusa antes de gerar (429, 5xx, 400) não gasta.

@@ -97,17 +97,34 @@ func LerPedido(corpo []byte) (*Pedido, error) {
 			return nil, ruim("campo_invalido", "escreva %s em minúsculas", m)
 		}
 	}
+	mensagens, err := p.lerCampos()
+	if err != nil {
+		return nil, err
+	}
+	if err := p.lerMensagens(mensagens); err != nil {
+		return nil, err
+	}
+	letras := utf8.RuneCount(p.campos["messages"]) + len(p.campos["tools"]) + len(p.campos["response_format"])
+	p.Tokens = letras/3 + 8*len(mensagens) + 1
+	return p, nil
+}
+
+type mensagem = map[string]json.RawMessage
+
+// lerCampos lê o que a Íris usa para decidir e devolve as mensagens ainda sem conferir.
+func (p *Pedido) lerCampos() ([]mensagem, error) {
 	var n, maximo, maximoNovo *int
 	var opcoes struct {
 		Uso bool `json:"include_usage"`
 	}
-	var mensagens []map[string]json.RawMessage
+	var mensagens []mensagem
 	for nome, destino := range map[string]any{"model": &p.Perfil, "stream": &p.Fluxo, "n": &n, "max_tokens": &maximo,
 		"max_completion_tokens": &maximoNovo, "stream_options": &opcoes, "messages": &mensagens} {
 		if v, ok := p.campos[nome]; ok && json.Unmarshal(v, destino) != nil {
 			return nil, ruim("campo_invalido", "%s tem tipo errado", nome)
 		}
 	}
+	p.QuerUso = opcoes.Uso
 	if p.Perfil == "" {
 		return nil, ruim("perfil_ausente", "informe o perfil no campo model")
 	}
@@ -117,37 +134,37 @@ func LerPedido(corpo []byte) (*Pedido, error) {
 	if n != nil && *n != 1 {
 		return nil, ruim("n_invalido", "a Íris só aceita n igual a 1")
 	}
-	for _, m := range []*int{maximoNovo, maximo} {
+	return mensagens, p.limitarSaida(maximoNovo, maximo)
+}
+
+// limitarSaida fica com o primeiro limite informado e confere todos.
+func (p *Pedido) limitarSaida(limites ...*int) error {
+	for _, m := range limites {
 		if m == nil {
 			continue
 		}
 		if *m < 1 {
-			return nil, ruim("max_tokens_invalido", "max_tokens deve ser positivo")
+			return ruim("max_tokens_invalido", "max_tokens deve ser positivo")
 		}
 		if p.MaxSaida == 0 {
 			p.MaxSaida = *m
 		}
 	}
-	p.QuerUso = opcoes.Uso
+	return nil
+}
+
+func (p *Pedido) lerMensagens(mensagens []mensagem) error {
 	usuarios, papel := 0, ""
-	limpas := make([]map[string]json.RawMessage, len(mensagens))
+	limpas := make([]mensagem, len(mensagens))
 	for i, m := range mensagens {
 		texto, conteudo, soTexto, err := lerConteudo(m["content"])
 		if err != nil {
-			return nil, err
+			return err
 		}
-		limpas[i] = map[string]json.RawMessage{}
-		for _, k := range daMensagem {
-			if v, ok := m[k]; ok {
-				limpas[i][k] = v
-			}
-		}
-		if conteudo != nil {
-			limpas[i]["content"] = conteudo
-		}
+		limpas[i] = limpar(m, conteudo)
 		papel = ""
 		if json.Unmarshal(m["role"], &papel) != nil || papel == "" {
-			return nil, ruim("mensagem_invalida", "toda mensagem precisa de role")
+			return ruim("mensagem_invalida", "toda mensagem precisa de role")
 		}
 		p.SoTexto = p.SoTexto && soTexto
 		if papel == "user" {
@@ -157,12 +174,24 @@ func LerPedido(corpo []byte) (*Pedido, error) {
 	}
 	var err error
 	if p.campos["messages"], err = json.Marshal(limpas); err != nil {
-		return nil, ruim("mensagem_invalida", "não foi possível ler as mensagens")
+		return ruim("mensagem_invalida", "não foi possível ler as mensagens")
 	}
 	p.Unica = usuarios == 1 && papel == "user" && p.campos["tools"] == nil
-	letras := utf8.RuneCount(p.campos["messages"]) + len(p.campos["tools"]) + len(p.campos["response_format"])
-	p.Tokens = letras/3 + 8*len(mensagens) + 1
-	return p, nil
+	return nil
+}
+
+// limpar copia só os campos conhecidos da mensagem, com o conteúdo já conferido.
+func limpar(m mensagem, conteudo json.RawMessage) mensagem {
+	r := mensagem{}
+	for _, k := range daMensagem {
+		if v, ok := m[k]; ok {
+			r[k] = v
+		}
+	}
+	if conteudo != nil {
+		r["content"] = conteudo
+	}
+	return r
 }
 
 // lerConteudo aceita texto, nulo ou partes. Parte de texto é remontada só com o texto; qualquer outra
