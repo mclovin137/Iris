@@ -1,5 +1,9 @@
 # API
 
+As rotas próprias ficam em `/api/v1` e estão em [api/openapi.json](api/openapi.json). `/v1/chat/completions` e `/v1/models` são o contrato da OpenAI e não mudam de endereço.
+
+**Transição:** `/v1/jobs`, `/v1/feedback` e `/v1/operacao/...` ainda respondem igual, com os cabeçalhos `Deprecation` e `Link` para o endereço novo. Cada uso sai no log como `rota antiga em uso`, com o cliente. Quando parar, os apelidos saem.
+
 Autenticação: `Authorization: Bearer iris_…`. Há três tipos de chave, e cada uma só abre a sua porta: `produto`, `leitura` (MCP) e `operacao` (painel e métricas).
 
 ## `POST /v1/chat/completions`
@@ -25,7 +29,7 @@ Perfil com reserva `job` responde `202` com o ID do job, mesmo que o pedido seja
 
 **Perfil mascarado e ferramentas:** o modelo externo recebe `[cpf]`, `[cnpj]`, `[telefone]`… no lugar do valor, e a troca não é desfeita na volta. Se ele chamar uma ferramenta com esse dado, o argumento chega como `[cnpj]`. Sistema que consulta por documento deve tirar o valor da mensagem original ou usar um perfil local.
 
-## `POST /v1/jobs` e `GET /v1/jobs/{id}`
+## `POST /api/v1/jobs` e `GET /api/v1/jobs/{id}`
 
 ```json
 {"pedido": {"model": "relatorio", "messages": [{"role": "user", "content": "…"}]},
@@ -43,13 +47,13 @@ O resultado sai pelo webhook e fica **uma hora em memória** para o `GET`. Depoi
 
 `X-Iris-Assinatura: t=<segundos>,v1=<hex>`, em que `v1 = HMAC-SHA256(segredo, "<t>." + corpo)`. Quem recebe deve comparar em tempo constante, recusar `t` com mais de 5 minutos e **ignorar `id` repetido**: a entrega é ao menos uma vez.
 
-## `POST /v1/feedback`
+## `POST /api/v1/feedback`
 
 `{"id": "<X-Iris-Id>", "util": true}` → `204`. Mandar de novo troca a avaliação. Só o próprio cliente avalia, e reserva não é avaliável. Não há campo de texto, de propósito.
 
 ## Outros
 
-`GET /v1/models` lista os perfis da chave. `GET /saude` e `GET /pronto` não pedem chave. `GET /metricas` (Prometheus) e `GET /v1/operacao/{uso,saude,perfis}` pedem chave de operação. `/mcp` pede chave de leitura.
+`GET /v1/models` lista os perfis da chave. `GET /saude` e `GET /pronto` não pedem chave. `GET /metricas` (Prometheus) e `GET /api/v1/operacao/{uso,saude,perfis}` pedem chave de operação. `/mcp` pede chave de leitura.
 
 ## Erros
 
@@ -58,7 +62,7 @@ O resultado sai pelo webhook e fica **uma hora em memória** para o `GET`. Depoi
 | Status | `code` | O que fazer |
 |---|---|---|
 | 400 | `pedido_recusado` | Os modelos recusaram este pedido; confira ferramentas e formato |
-| 400 | `somente_job` | Use `/v1/jobs` |
+| 400 | `somente_job` | Use `/api/v1/jobs` |
 | 401 | `chave_ausente`, `chave_invalida` | Confira a chave |
 | 403 | `perfil_nao_permitido`, `tipo_de_chave` | A chave não tem esse perfil ou não é desse tipo |
 | 413 | `corpo_grande` | Limite de 4 MiB; 1 MiB para job |

@@ -10,7 +10,7 @@
 | `github.com/jackc/pgx/v5` | 5.13.0 | PostgreSQL |
 | `go.yaml.in/yaml/v3` | 3.0.6 | Configuração e tabela de preços |
 | `github.com/modelcontextprotocol/go-sdk` | 1.9.1 | Servidor MCP |
-| `github.com/google/jsonschema-go` | 0.4.4 | Validação do resultado dos jobs |
+| `github.com/google/jsonschema-go` | 0.4.4 | Validação do resultado dos jobs; nos testes, gera os esquemas do OpenAPI |
 
 ## Ferramentas de desenvolvimento e CI
 
@@ -18,6 +18,7 @@
 | --- | --- | --- |
 | `govulncheck` | 1.11.0 em `scripts/ci/security-review.sh` | Vulnerabilidades conhecidas |
 | PostgreSQL | 17 em `compose.yml` e `scripts/ci/test-review.sh` | Banco e testes de integração |
+| Swagger UI | `v5.36.0` por digest em `compose.documentacao.yml` | Ler o OpenAPI em desenvolvimento; não vai no binário |
 | `lizard` (+ `pathspec`, `pygments`) | `1.26.1` por hash em `scripts/ci/requisitos-metricas.txt` | Métricas informativas na CI completa |
 | Padrão visual | Puck v1.11.0, em `design/` | Painel |
 

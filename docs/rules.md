@@ -21,6 +21,7 @@ Mudança que toque um invariante traz o teste que o prova.
 
 ## Regras específicas
 
+- **Back-end:** [padrao-backend.md](padrao-backend.md) (BE-01 a BE-16) é obrigatório. `scripts/ci/verificar-padroes.py` confere rota, OpenAPI e índice; camadas e SQL ficam com `scripts/ci/architecture-review.sh` e a revisão.
 - **Superfícies críticas:** `acesso`, `mascara`, `rota`, `proxy` (corpo e reserva), `job` (posse e webhook), migrações, `config/`, CI. Exigem a rodada curta do Neo antes do merge.
 - **Branch e merge:** task vai para `dev` por PR; `dev → main` só em promoção de versão, com CI completa, revisão e autorização do dono.
 - **Idioma:** código, testes e documentos em português. Nome de pacote no singular.

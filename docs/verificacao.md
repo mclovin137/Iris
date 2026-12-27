@@ -7,6 +7,9 @@ Este arquivo guarda comandos e alcance, não resultados. Evidências pertencem �
 | `scripts/ci/test-review.sh` | Todos os testes, com detector de corrida e PostgreSQL real | Provedor falso; não chama modelo de verdade |
 | `scripts/ci/lint.sh` | `gofmt` e `go vet` | |
 | `scripts/ci/architecture-review.sh` | Fronteiras entre pacotes | Só importações |
+| `python3 -I scripts/ci/verificar-padroes.py` | Rota em `/api/v1`, rota no OpenAPI e índice em FK | Em Go não confere camadas, nomes nem DTO |
+| `go test ./internal/api -run TestOpenAPI -atualizar` | Regrava `docs/api/openapi.json` a partir dos DTOs; sem `-atualizar`, falha se diferir | |
+| `docker compose -f compose.documentacao.yml up` | Swagger UI em `http://127.0.0.1:8089`, só em desenvolvimento | Só leitura; a Íris não serve essa página |
 | `scripts/ci/security-review.sh` | `govulncheck` | Precisa de rede |
 | `testes/sobrecarga.sh` | Sobrecarga até o primeiro texto, com os binários reais; falha acima de 5 ms no p99 | Mede a máquina em que roda; fora da CI, porque o runner oscila |
 | `go run ./cmd/iris validar config/iris.yaml` | Configuração válida | Não confere se o modelo existe |

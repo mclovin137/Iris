@@ -42,6 +42,16 @@ jobs:
           else
             python3 -I scripts/ci/verificar-arquitetura.py --raiz . --se-existir
           fi
+      - name: Contrato de back-end
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          config_na_base=$(git ls-tree "$BASE" -- docs/arquitetura/padroes.json)
+          if [ -n "$config_na_base" ]; then
+            python3 -I scripts/ci/verificar-padroes.py
+          else
+            python3 -I scripts/ci/verificar-padroes.py --se-existir
+          fi
       - name: Tamanho do PR (máx. 30 arquivos)
         env:
           BASE: ${{ github.event.pull_request.base.sha }}

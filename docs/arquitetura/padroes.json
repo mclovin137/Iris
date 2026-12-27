@@ -1,0 +1,30 @@
+{
+  "versao": 1,
+  "go": [
+    "internal",
+    "cmd"
+  ],
+  "migracoes": [
+    "internal/banco/migracoes"
+  ],
+  "openapi": [
+    "docs/api/openapi.json"
+  ],
+  "rotas_livres": [
+    "/v1/chat/completions",
+    "/v1/models",
+    "/mcp",
+    "/saude",
+    "/pronto",
+    "/metricas",
+    "/painel"
+  ],
+  "excecoes": [
+    {"regra": "BE-06", "alvo": "/v1/feedback", "motivo": "apelido de transição da rota de mesmo nome em /api/v1, com cabeçalho Deprecation; apagar quando o log 'rota antiga em uso' parar"},
+    {"regra": "BE-06", "alvo": "/v1/jobs", "motivo": "apelido de transição da rota de mesmo nome em /api/v1, com cabeçalho Deprecation; apagar quando o log 'rota antiga em uso' parar"},
+    {"regra": "BE-06", "alvo": "/v1/jobs/{id}", "motivo": "apelido de transição da rota de mesmo nome em /api/v1, com cabeçalho Deprecation; apagar quando o log 'rota antiga em uso' parar"},
+    {"regra": "BE-06", "alvo": "/v1/operacao/uso", "motivo": "apelido de transição da rota de mesmo nome em /api/v1, com cabeçalho Deprecation; apagar quando o log 'rota antiga em uso' parar"},
+    {"regra": "BE-06", "alvo": "/v1/operacao/saude", "motivo": "apelido de transição da rota de mesmo nome em /api/v1, com cabeçalho Deprecation; apagar quando o log 'rota antiga em uso' parar"},
+    {"regra": "BE-06", "alvo": "/v1/operacao/perfis", "motivo": "apelido de transição da rota de mesmo nome em /api/v1, com cabeçalho Deprecation; apagar quando o log 'rota antiga em uso' parar"}
+  ]
+}
