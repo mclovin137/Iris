@@ -8,7 +8,7 @@ declare -A pode=(
     [rota]="perfil" [registro]="custo" [acesso]="perfil"
     [provedor]="custo perfil" [provedor/falso]=""
     [proxy]="acesso cache custo mascara perfil provedor registro resiliencia rota"
-    [banco]="acesso registro" [banco/bancoteste]="banco registro"
+    [banco]="acesso job registro" [banco/bancoteste]="banco registro"
     [job]="acesso perfil proxy registro resiliencia"
     [telemetria]="registro"
     [consulta]="custo perfil provedor registro resiliencia rota"
@@ -31,5 +31,13 @@ done < <(go list -f '{{.ImportPath}} {{join .Imports " "}}' ./internal/...)
 if go list -f '{{join .Deps "\n"}}' ./internal/rota | grep -qxE 'net/http'; then
     echo "rota não pode depender de rede" >&2; erros=1
 fi
+# Camadas (docs/padrao-backend.md). SQL só no DAO: o driver do PostgreSQL só entra em banco.
+while read -r pacote importados; do
+    nome=${pacote#"$raiz/"}
+    [[ "$nome" == internal/banco || "$nome" == internal/banco/* ]] && continue
+    if [[ " $importados " =~ \ (github.com/jackc/[^ ]*|database/sql)\  ]]; then
+        echo "$nome fala com o banco fora do DAO: ${BASH_REMATCH[1]}" >&2; erros=1
+    fi
+done < <(go list -f '{{.ImportPath}} {{join .Imports " "}}' ./...)
 [[ $erros -eq 0 ]] && echo "fronteiras respeitadas"
 exit $erros
