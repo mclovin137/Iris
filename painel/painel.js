@@ -120,7 +120,7 @@ function sair(motivo = "") {
 
 async function atualizar() {
   try {
-    const dados = await Promise.all([ler(`/v1/operacao/uso?dias=${el("dias").value}`), ler("/v1/operacao/saude"), ler("/v1/operacao/perfis")]);
+    const dados = await Promise.all([ler(`/api/v1/operacao/uso?dias=${el("dias").value}`), ler("/api/v1/operacao/saude"), ler("/api/v1/operacao/perfis")]);
     guardada.gravar(chave);
     el("entrada").hidden = true;
     el("conteudo").hidden = el("filtro").hidden = false;

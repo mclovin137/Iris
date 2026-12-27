@@ -374,7 +374,7 @@ func TestAcesso(t *testing.T) {
 		{"sem", "POST", "/v1/chat/completions", boa, 403, "perfil_nao_permitido"},
 		{"leitura", "POST", "/v1/chat/completions", boa, 403, "tipo_de_chave"},
 		{"operacao", "POST", "/v1/chat/completions", boa, 403, "tipo_de_chave"},
-		{"horatio", "GET", "/v1/operacao/uso", "", 403, "tipo_de_chave"},
+		{"horatio", "GET", "/api/v1/operacao/uso", "", 403, "tipo_de_chave"},
 		{"horatio", "GET", "/metricas", "", 403, "tipo_de_chave"},
 		{"horatio", "POST", "/mcp", "{}", 403, "tipo_de_chave"},
 		{"operacao", "POST", "/mcp", "{}", 403, "tipo_de_chave"},
@@ -392,7 +392,7 @@ func TestAcesso(t *testing.T) {
 		{"horatio", "POST", "/v1/chat/completions", `{"model":"suporte","messages":[]}`, 400, "mensagens_ausentes"},
 		{"horatio", "POST", "/v1/chat/completions", `{"model":"suporte","n":2,"messages":[{}]}`, 400, "n_invalido"},
 		{"horatio", "POST", "/v1/chat/completions", `{"model":"suporte","max_tokens":-1,"messages":[{}]}`, 400, "max_tokens_invalido"},
-		{"horatio", "POST", "/v1/feedback", strings.Repeat(" ", 5000), 413, "corpo_grande"},
+		{"horatio", "POST", "/api/v1/feedback", strings.Repeat(" ", 5000), 413, "corpo_grande"},
 	} {
 		r := a.pedir(t.Context(), x.cliente, x.metodo, x.caminho, x.corpo)
 		if c := ler(r); r.StatusCode != x.status || !strings.Contains(c, x.contem) {
@@ -452,11 +452,11 @@ func TestAvaliacao(t *testing.T) {
 		{"outro", `{"id":"` + id + `","util":true}`, 404}, {"horatio", `{"id":"` + reserva + `","util":true}`, 404},
 		{"horatio", `{"id":"` + id + `"}`, 400}, {"horatio", `{"id":"x","util":true}`, 400},
 	} {
-		if r := a.pedir(t.Context(), x.cliente, "POST", "/v1/feedback", x.corpo); r.StatusCode != x.status {
+		if r := a.pedir(t.Context(), x.cliente, "POST", "/api/v1/feedback", x.corpo); r.StatusCode != x.status {
 			t.Errorf("%+v: %d", x, r.StatusCode)
 		}
 	}
-	u := ler(a.pedir(t.Context(), "operacao", "GET", "/v1/operacao/uso?dias=1", ""))
+	u := ler(a.pedir(t.Context(), "operacao", "GET", "/api/v1/operacao/uso?dias=1", ""))
 	if !strings.Contains(u, `"uteis":0,"avaliacoes":1`) || !strings.Contains(u, "amostra_insuficiente") || !strings.Contains(u, `"custo_usd":null`) {
 		t.Fatal(u)
 	}
@@ -542,12 +542,12 @@ func TestPainelECORS(t *testing.T) {
 		}
 	}
 	for origem, espera := range map[string]string{"https://painel.exemplo": "https://painel.exemplo", "https://mau.exemplo": ""} {
-		r := a.pedir(t.Context(), "", "OPTIONS", "/v1/operacao/uso", "", "Origin", origem)
+		r := a.pedir(t.Context(), "", "OPTIONS", "/api/v1/operacao/uso", "", "Origin", origem)
 		if r.StatusCode != 204 || r.Header.Get("Access-Control-Allow-Origin") != espera {
 			t.Error(origem, r.StatusCode, r.Header)
 		}
 	}
-	if r := a.pedir(t.Context(), "operacao", "GET", "/v1/operacao/uso?dias=999", ""); r.StatusCode != 400 {
+	if r := a.pedir(t.Context(), "operacao", "GET", "/api/v1/operacao/uso?dias=999", ""); r.StatusCode != 400 {
 		t.Error(r.StatusCode)
 	}
 }

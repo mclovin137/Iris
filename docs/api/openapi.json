@@ -1,0 +1,1042 @@
+{
+  "components": {
+    "schemas": {
+      "AvaliacaoDTO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "o X-Iris-Id da resposta avaliada"
+          },
+          "util": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "util"
+        ]
+      },
+      "CriarJobDTO": {
+        "type": "object",
+        "properties": {
+          "pedido": {
+            "type": "object",
+            "description": "mesmo formato de POST /v1/chat/completions"
+          },
+          "esquema": {
+            "type": "object",
+            "description": "JSON Schema que o resultado precisa seguir"
+          },
+          "max_tentativas": {
+            "type": "integer",
+            "description": "de 1 a 20; sem valor, 5",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "pedido"
+        ]
+      },
+      "ErroDTO": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string",
+                "description": "código estável; decida por ele, não pela mensagem"
+              },
+              "param": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "message",
+              "type",
+              "code",
+              "param"
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "JobCriadoDTO": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "situacao": {
+            "type": "string"
+          },
+          "repetido": {
+            "type": "boolean",
+            "description": "verdadeiro quando a Idempotency-Key já tinha criado este job"
+          }
+        },
+        "required": [
+          "object",
+          "id",
+          "situacao",
+          "repetido"
+        ]
+      },
+      "JobDTO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "perfil": {
+            "type": "string"
+          },
+          "situacao": {
+            "type": "string"
+          },
+          "tentativas": {
+            "type": "integer"
+          },
+          "modelo": {
+            "type": "string"
+          },
+          "chamada_id": {
+            "type": "string"
+          },
+          "degradado": {
+            "type": "boolean"
+          },
+          "motivo": {
+            "type": "string"
+          },
+          "webhook": {
+            "type": "string"
+          },
+          "criado_em": {
+            "type": "string"
+          },
+          "terminado_em": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "resultado": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "resultado_expirado": {
+            "type": "boolean",
+            "description": "o texto já saiu da memória"
+          }
+        },
+        "required": [
+          "id",
+          "perfil",
+          "situacao",
+          "tentativas",
+          "degradado",
+          "webhook",
+          "criado_em",
+          "resultado"
+        ]
+      },
+      "PerfisDTO": {
+        "type": "object",
+        "properties": {
+          "versao": {
+            "type": "string"
+          },
+          "ultima_recusa": {
+            "type": "string",
+            "description": "por que o último arquivo não entrou em vigor"
+          },
+          "perfis": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "nome": {
+                  "type": "string"
+                },
+                "apelidos": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "prazo_total": {
+                  "type": "string"
+                },
+                "prazo_primeiro_token": {
+                  "type": "string"
+                },
+                "saida_de_dados": {
+                  "type": "string"
+                },
+                "cadeia": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "reserva": {
+                  "type": "object",
+                  "properties": {
+                    "tipo": {
+                      "type": "string"
+                    },
+                    "texto": {
+                      "type": "string"
+                    },
+                    "regras": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "contem": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "resposta": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "contem",
+                          "resposta"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "tipo"
+                  ]
+                },
+                "max_saida": {
+                  "type": "integer"
+                },
+                "custo_maximo_usd": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                },
+                "prioridade": {
+                  "type": "integer"
+                },
+                "simultaneos": {
+                  "type": "integer"
+                },
+                "somente_job": {
+                  "type": "boolean"
+                },
+                "cotas": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "pedidos_minuto": {
+                        "type": "integer"
+                      },
+                      "tokens_mes": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "pedidos_minuto",
+                      "tokens_mes"
+                    ]
+                  }
+                },
+                "cache": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "validade": {
+                      "type": "string"
+                    },
+                    "semantico": {
+                      "type": "boolean"
+                    },
+                    "modelo_vetor": {
+                      "type": "string"
+                    },
+                    "semelhanca": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "validade",
+                    "semantico"
+                  ]
+                },
+                "canario": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "modelo": {
+                      "type": "string"
+                    },
+                    "porcento": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "modelo",
+                    "porcento"
+                  ]
+                },
+                "segunda_tentativa": {
+                  "type": "string"
+                },
+                "dados_podem_sair": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "nome",
+                "prazo_total",
+                "saida_de_dados",
+                "cadeia",
+                "reserva",
+                "max_saida",
+                "prioridade",
+                "simultaneos",
+                "somente_job",
+                "dados_podem_sair"
+              ]
+            }
+          }
+        },
+        "required": [
+          "versao",
+          "perfis"
+        ]
+      },
+      "SaudeDTO": {
+        "type": "object",
+        "properties": {
+          "modelos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "provedor": {
+                  "type": "string"
+                },
+                "local": {
+                  "type": "boolean"
+                },
+                "tem_chave": {
+                  "type": "boolean"
+                },
+                "nome_existe": {
+                  "type": [
+                    "null",
+                    "boolean"
+                  ],
+                  "description": "nulo enquanto o provedor não foi consultado"
+                },
+                "situacao": {
+                  "type": "string"
+                },
+                "falhas_seguidas": {
+                  "type": "integer"
+                },
+                "pausa_ate": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "provedor",
+                "local",
+                "tem_chave",
+                "nome_existe",
+                "situacao",
+                "falhas_seguidas"
+              ]
+            }
+          },
+          "filas": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "em_uso": {
+                  "type": "integer"
+                },
+                "esperando": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "em_uso",
+                "esperando"
+              ]
+            }
+          },
+          "jobs": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "properties": {
+              "executando": {
+                "type": "integer"
+              },
+              "fila": {
+                "type": "integer"
+              }
+            },
+            "description": "nulo sem banco",
+            "required": [
+              "executando",
+              "fila"
+            ]
+          }
+        },
+        "required": [
+          "modelos",
+          "filas",
+          "jobs"
+        ]
+      },
+      "UsoDTO": {
+        "type": "object",
+        "properties": {
+          "dias": {
+            "type": "integer"
+          },
+          "uso": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "perfil": {
+                  "type": "string"
+                },
+                "modelo": {
+                  "type": "string"
+                },
+                "pedidos": {
+                  "type": "integer"
+                },
+                "sucessos": {
+                  "type": "integer"
+                },
+                "degradados": {
+                  "type": "integer"
+                },
+                "cancelados": {
+                  "type": "integer"
+                },
+                "p50_ms": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                },
+                "p95_ms": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                },
+                "primeiro_token_p95_ms": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                },
+                "tokens_entrada": {
+                  "type": "integer"
+                },
+                "tokens_saida": {
+                  "type": "integer"
+                },
+                "custo_usd": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                },
+                "pedidos_sem_custo": {
+                  "type": "integer"
+                },
+                "uteis": {
+                  "type": "integer"
+                },
+                "avaliacoes": {
+                  "type": "integer"
+                },
+                "aprovacao": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "valor": {
+                      "type": "number"
+                    },
+                    "minimo": {
+                      "type": "number"
+                    },
+                    "maximo": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "valor",
+                    "minimo",
+                    "maximo"
+                  ]
+                }
+              },
+              "required": [
+                "perfil",
+                "modelo",
+                "pedidos",
+                "sucessos",
+                "degradados",
+                "cancelados",
+                "p50_ms",
+                "p95_ms",
+                "primeiro_token_p95_ms",
+                "tokens_entrada",
+                "tokens_saida",
+                "custo_usd",
+                "pedidos_sem_custo",
+                "uteis",
+                "avaliacoes",
+                "aprovacao"
+              ]
+            }
+          },
+          "vereditos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "perfil": {
+                  "type": "string"
+                },
+                "melhor": {
+                  "type": "string"
+                },
+                "situacao": {
+                  "type": "string",
+                  "description": "decidido, empate ou amostra_insuficiente"
+                },
+                "avaliacoes": {
+                  "type": "integer"
+                },
+                "sem_amostra": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "perfil",
+                "situacao",
+                "avaliacoes"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dias",
+          "uso",
+          "vereditos"
+        ]
+      }
+    },
+    "securitySchemes": {
+      "chave": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Rotas próprias da Íris. POST /v1/chat/completions e GET /v1/models seguem o contrato da OpenAI; as diferenças estão em docs/api.md.",
+    "title": "Íris",
+    "version": "v1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/feedback": {
+      "post": {
+        "description": "Pede chave do tipo produto.",
+        "operationId": "avaliarResposta",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AvaliacaoDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Avalia uma resposta como útil ou não útil"
+      }
+    },
+    "/api/v1/jobs": {
+      "post": {
+        "description": "Pede chave do tipo produto.",
+        "operationId": "criarJob",
+        "parameters": [
+          {
+            "description": "Repetida, devolve o mesmo job",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CriarJobDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobCriadoDTO"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Enfileira um pedido demorado"
+      }
+    },
+    "/api/v1/jobs/{id}": {
+      "get": {
+        "description": "Pede chave do tipo produto.",
+        "operationId": "verJob",
+        "parameters": [
+          {
+            "description": "ID do job",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDTO"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Mostra um job do próprio cliente"
+      }
+    },
+    "/api/v1/operacao/perfis": {
+      "get": {
+        "description": "Pede chave do tipo operacao.",
+        "operationId": "verPerfis",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerfisDTO"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Lista os perfis em vigor"
+      }
+    },
+    "/api/v1/operacao/saude": {
+      "get": {
+        "description": "Pede chave do tipo operacao.",
+        "operationId": "verSaude",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaudeDTO"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Mostra modelos, filas e jobs ativos"
+      }
+    },
+    "/api/v1/operacao/uso": {
+      "get": {
+        "description": "Pede chave do tipo operacao.",
+        "operationId": "verUso",
+        "parameters": [
+          {
+            "description": "Período em dias",
+            "in": "query",
+            "name": "dias",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsoDTO"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroDTO"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Resume o uso por perfil e modelo"
+      }
+    }
+  },
+  "security": [
+    {
+      "chave": []
+    }
+  ]
+}

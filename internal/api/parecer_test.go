@@ -92,14 +92,14 @@ func TestEntradaRuimNaoVira503(t *testing.T) {
 	a := montar(t, p("suporte", "bom", ""))
 	a.servidor.Jobs = &job.Trabalhadores{Fila: &job.Fila{DB: pg.DB}}
 	for texto, status := range map[string]int{`o\u0000i`: 400, `\ud800`: 400, `\\u0000`: 202} {
-		if r := a.pedir(t.Context(), "horatio", "POST", "/v1/jobs", `{"pedido":`+strings.Replace(msg("suporte", "oi", false), "oi", texto, 1)+`}`); r.StatusCode != status {
+		if r := a.pedir(t.Context(), "horatio", "POST", "/api/v1/jobs", `{"pedido":`+strings.Replace(msg("suporte", "oi", false), "oi", texto, 1)+`}`); r.StatusCode != status {
 			t.Error(texto, r.StatusCode)
 		}
 	}
-	if r := a.pedir(t.Context(), "horatio", "POST", "/v1/jobs", `{"pedido":{"model":"suporte","seed":1e999999,"messages":[{"role":"user","content":"oi"}]}}`); r.StatusCode != 400 {
+	if r := a.pedir(t.Context(), "horatio", "POST", "/api/v1/jobs", `{"pedido":{"model":"suporte","seed":1e999999,"messages":[{"role":"user","content":"oi"}]}}`); r.StatusCode != 400 {
 		t.Error(r.StatusCode)
 	}
-	if r := a.pedir(t.Context(), "horatio", "GET", "/v1/jobs/%00", ""); r.StatusCode != 404 {
+	if r := a.pedir(t.Context(), "horatio", "GET", "/api/v1/jobs/%00", ""); r.StatusCode != 404 {
 		t.Error(r.StatusCode)
 	}
 }

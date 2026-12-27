@@ -19,10 +19,10 @@ func TestJobsPelaAPI(t *testing.T) {
 	// Sem GPU, a revisão vira job em vez de falhar.
 	r, c := a.conversar("revisao", "oi", true)
 	var x struct{ ID, Situacao string }
-	if json.Unmarshal([]byte(c), &x) != nil || r.StatusCode != 202 || x.Situacao != "fila" || r.Header.Get("Location") != "/v1/jobs/"+x.ID {
+	if json.Unmarshal([]byte(c), &x) != nil || r.StatusCode != 202 || x.Situacao != "fila" || r.Header.Get("Location") != "/api/v1/jobs/"+x.ID {
 		t.Fatal(r.StatusCode, c)
 	}
-	if c := ler(a.pedir(t.Context(), "horatio", "GET", "/v1/jobs/"+x.ID, "")); !strings.Contains(c, `"perfil":"revisao"`) || !strings.Contains(c, `"resultado":null`) {
+	if c := ler(a.pedir(t.Context(), "horatio", "GET", "/api/v1/jobs/"+x.ID, "")); !strings.Contains(c, `"perfil":"revisao"`) || !strings.Contains(c, `"resultado":null`) {
 		t.Fatal(c)
 	}
 	ped := func(perfil string) string { return `{"pedido":` + msg(perfil, "oi", false) + `}` }
@@ -41,12 +41,12 @@ func TestJobsPelaAPI(t *testing.T) {
 		{"horatio", strings.TrimSuffix(ped("relatorio"), "}") + `,"esquema":{"type":7}}`, "", 400, "esquema_invalido"},
 		{"horatio", strings.Repeat(" ", 1<<20+1), "", 413, "corpo_grande"},
 	} {
-		r := a.pedir(t.Context(), x.cliente, "POST", "/v1/jobs", x.corpo, "Idempotency-Key", x.idem)
+		r := a.pedir(t.Context(), x.cliente, "POST", "/api/v1/jobs", x.corpo, "Idempotency-Key", x.idem)
 		if c := ler(r); r.StatusCode != x.status || !strings.Contains(c, x.contem) {
 			t.Errorf("%.60s: %d %s", x.corpo, r.StatusCode, c)
 		}
 	}
-	if r := a.pedir(t.Context(), "outro", "GET", "/v1/jobs/"+x.ID, ""); r.StatusCode != 404 {
+	if r := a.pedir(t.Context(), "outro", "GET", "/api/v1/jobs/"+x.ID, ""); r.StatusCode != 404 {
 		t.Fatal("outro cliente viu o job", r.StatusCode)
 	}
 }

@@ -34,58 +34,30 @@ type Consultas struct {
 	Nomes       *Nomes
 }
 
-type PerfilVisto struct {
-	Nome string `json:"nome"`
-	perfil.Perfil
-	DadosPodemSair string `json:"dados_podem_sair"`
-}
-
-type Perfis struct {
-	Versao     string        `json:"versao"`
-	UltimoErro string        `json:"ultima_recusa,omitempty"`
-	Perfis     []PerfilVisto `json:"perfis"`
-}
-
-func (c *Consultas) Perfis() Perfis {
+func (c *Consultas) Perfis() PerfisDTO {
 	cfg := c.Vigia.Atual()
-	r := Perfis{Versao: cfg.Hash, UltimoErro: c.Vigia.UltimoErro(), Perfis: []PerfilVisto{}}
-	texto := map[perfil.Saida]string{perfil.SaidaProibida: "não", perfil.SaidaMascarada: "só mascarados", perfil.SaidaLivre: "sim"}
+	r := PerfisDTO{Versao: cfg.Hash, UltimaRecusa: c.Vigia.UltimoErro(), Perfis: []PerfilDTO{}}
 	for _, n := range cfg.Nomes() {
-		p := cfg.Perfis[n]
-		r.Perfis = append(r.Perfis, PerfilVisto{n, p, texto[p.SaidaDeDados]})
+		r.Perfis = append(r.Perfis, perfilDTO(n, cfg.Perfis[n]))
 	}
 	return r
 }
 
-type Validacao struct {
-	Valido bool     `json:"valido"`
-	Versao string   `json:"versao,omitempty"`
-	Perfis []string `json:"perfis,omitempty"`
-	Erro   string   `json:"erro,omitempty"`
-}
-
 // Validar confere um YAML inteiro, sem gravar.
-func (c *Consultas) Validar(yaml string) Validacao {
+func (c *Consultas) Validar(yaml string) ValidacaoDTO {
 	cfg, err := perfil.Conferir([]byte(yaml))
 	if err != nil {
-		return Validacao{Erro: err.Error()}
+		return ValidacaoDTO{Erro: err.Error()}
 	}
-	return Validacao{Valido: true, Versao: cfg.Hash, Perfis: cfg.Nomes()}
-}
-
-type Simulacao struct {
-	rota.Decisao
-	// Escolhido vazio significa que a reserva do perfil responderia.
-	Escolhido string `json:"escolhido"`
-	Reserva   string `json:"reserva"`
+	return ValidacaoDTO{Valido: true, Versao: cfg.Hash, Perfis: cfg.Nomes()}
 }
 
 // Simular usa o estado atual de disjuntores e credenciais.
-func (c *Consultas) Simular(nome string, tokens, maxSaida int, soTexto bool) (Simulacao, bool) {
+func (c *Consultas) Simular(nome string, tokens, maxSaida int, soTexto bool) (SimulacaoDTO, bool) {
 	cfg := c.Vigia.Atual()
 	canonico, p, ok := cfg.Perfil(nome)
 	if !ok {
-		return Simulacao{}, false
+		return SimulacaoDTO{}, false
 	}
 	if maxSaida <= 0 || maxSaida > p.MaxSaida {
 		maxSaida = p.MaxSaida
@@ -94,11 +66,7 @@ func (c *Consultas) Simular(nome string, tokens, maxSaida int, soTexto bool) (Si
 	d := rota.Decidir(cfg, canonico, rota.Entrada{TokensEntrada: tokens, MaxSaida: maxSaida, SoTexto: soTexto,
 		Bloqueados: c.Disjuntores.Bloqueados(), SemChave: SemChave(cfg),
 		Custo: func(m string, e, s int) (float64, bool) { return c.Precos.Estimar(m, e, s, agora) }})
-	r := Simulacao{Decisao: d, Reserva: p.Reserva.Tipo}
-	if len(d.Cadeia) > 0 {
-		r.Escolhido = d.Cadeia[0]
-	}
-	return r, true
+	return simulacaoDTO(d, p.Reserva.Tipo), true
 }
 
 // SemChave lista os provedores sem credencial no ambiente.
@@ -112,54 +80,34 @@ func SemChave(cfg *perfil.Config) map[string]bool {
 	return r
 }
 
-type ModeloVisto struct {
-	ID       string `json:"id"`
-	Provedor string `json:"provedor"`
-	Local    bool   `json:"local"`
-	TemChave bool   `json:"tem_chave"`
-	// NomeExiste vem da verificação diária; nil quando ainda não foi possível conferir.
-	NomeExiste *bool `json:"nome_existe"`
-	resiliencia.Saude
-}
-
-type Saude struct {
-	Modelos []ModeloVisto                   `json:"modelos"`
-	Filas   map[string]resiliencia.Ocupacao `json:"filas"`
-	Jobs    map[string]int                  `json:"jobs"`
-}
-
-func (c *Consultas) Saude(ctx context.Context) Saude {
+func (c *Consultas) Saude(ctx context.Context) SaudeDTO {
 	cfg := c.Vigia.Atual()
 	sem := SemChave(cfg)
-	s := Saude{Modelos: []ModeloVisto{}, Filas: c.Filas.Estado()}
+	s := SaudeDTO{Modelos: []ModeloDTO{}, Filas: filasDTO(c.Filas.Estado())}
 	for _, id := range ordenados(cfg.Modelos) {
-		m := cfg.Modelos[id]
-		s.Modelos = append(s.Modelos, ModeloVisto{ID: id, Provedor: m.Provedor, Local: cfg.Provedores[m.Provedor].Local(),
-			TemChave: !sem[m.Provedor], NomeExiste: c.Nomes.Existe(id), Saude: c.Disjuntores.Saude(id)})
+		m, disjuntor := cfg.Modelos[id], c.Disjuntores.Saude(id)
+		s.Modelos = append(s.Modelos, ModeloDTO{ID: id, Provedor: m.Provedor, Local: cfg.Provedores[m.Provedor].Local(),
+			TemChave: !sem[m.Provedor], NomeExiste: c.Nomes.Existe(id), Situacao: disjuntor.Situacao,
+			FalhasSeguidas: disjuntor.Falhas, PausaAte: disjuntor.PausaAte})
 	}
-	if c.Jobs != nil {
-		s.Jobs, _ = c.Jobs.Contagem(ctx) // sem banco agora, o painel mostra o resto
+	if c.Jobs == nil {
+		return s
+	}
+	// Sem banco agora, o painel mostra o resto.
+	if n, err := c.Jobs.Contagem(ctx); err == nil {
+		s.Jobs = &JobsAtivosDTO{Executando: n["executando"], Fila: n["fila"]}
 	}
 	return s
 }
 
-type Uso struct {
-	Dias      int                 `json:"dias"`
-	Uso       []registro.Uso      `json:"uso"`
-	Vereditos []registro.Veredito `json:"vereditos"`
-}
-
 // Uso aceita de 1 a 90 dias.
-func (c *Consultas) Uso(ctx context.Context, dias int) (Uso, error) {
+func (c *Consultas) Uso(ctx context.Context, dias int) (UsoDTO, error) {
 	if dias <= 0 {
 		dias = 7
 	}
 	dias = min(dias, 90)
 	u, err := c.Usos.Uso(ctx, dias)
-	if u == nil {
-		u = []registro.Uso{}
-	}
-	return Uso{dias, u, registro.Comparar(u)}, err
+	return usoDTO(dias, u), err
 }
 
 // Nomes guarda a última verificação dos nomes de modelo nos provedores.
