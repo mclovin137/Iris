@@ -14,7 +14,7 @@ Um binário em Go e um PostgreSQL. Uma instância ([ADR 0003](adr/0003-estado-em
 
 ## Pacotes
 
-`scripts/ci/architecture-review.sh` faz a CI falhar se um pacote importar o que não deve.
+`scripts/ci/architecture-review.sh` faz a CI falhar se um pacote importar o que não deve. As camadas do contrato de back-end ficam em arquivos (`*_actor.go`, `*_dao.go`, `dto.go`), pelo motivo do [ADR 0009](adr/0009-camadas-por-arquivo.md).
 
 | Pacote | Faz | Não faz |
 |---|---|---|
@@ -25,10 +25,10 @@ Um binário em Go e um PostgreSQL. Uma instância ([ADR 0003](adr/0003-estado-em
 | `resiliencia` | Disjuntor por modelo e filas por prioridade | Conhecer HTTP |
 | `acesso` | Chave, escopo e cota | Conhecer modelos |
 | `mascara` | Tira dados pessoais e segredos | Reconhecer nomes e endereços |
-| `job` | Fila no banco, posse, webhook | Guardar o texto após o fim |
-| `banco` | PostgreSQL ou memória | Guardar texto |
+| `job` | Casos de uso do job, rotina, posse, webhook | Guardar o texto após o fim |
+| `banco` | Um DAO por entidade, em PostgreSQL ou memória; só ele fala SQL | Decidir regra; guardar texto |
 | `cache` | Respostas gerais, em memória | Agir sem a marca de quem chama |
-| `consulta`, `ponte`, `api` | Leituras, MCP e HTTP | |
+| `consulta`, `ponte`, `api` | Leituras, MCP e HTTP, sempre por DTO | Falar com o banco |
 | `custo`, `registro`, `telemetria` | Preço, medidas, Prometheus e OTLP | Levar texto |
 
 ## Quatro barreiras para dado que não pode sair

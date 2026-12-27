@@ -6,7 +6,7 @@ Este arquivo guarda comandos e alcance, não resultados. Evidências pertencem �
 | --- | --- | --- |
 | `scripts/ci/test-review.sh` | Todos os testes, com detector de corrida e PostgreSQL real | Provedor falso; não chama modelo de verdade |
 | `scripts/ci/lint.sh` | `gofmt` e `go vet` | |
-| `scripts/ci/architecture-review.sh` | Fronteiras entre pacotes | Só importações |
+| `scripts/ci/architecture-review.sh` | Fronteiras entre pacotes, SQL só em `banco`, rede só na borda e nas integrações | Só importações |
 | `python3 -I scripts/ci/verificar-padroes.py` | Rota em `/api/v1`, rota no OpenAPI e índice em FK | Em Go não confere camadas, nomes nem DTO |
 | `go test ./internal/api -run TestOpenAPI -atualizar` | Regrava `docs/api/openapi.json` a partir dos DTOs; sem `-atualizar`, falha se diferir | |
 | `docker compose -f compose.documentacao.yml up` | Swagger UI em `http://127.0.0.1:8089`, só em desenvolvimento | Só leitura; a Íris não serve essa página |

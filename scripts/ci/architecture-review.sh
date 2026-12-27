@@ -38,6 +38,11 @@ while read -r pacote importados; do
     if [[ " $importados " =~ \ (github.com/jackc/[^ ]*|database/sql)\  ]]; then
         echo "$nome fala com o banco fora do DAO: ${BASH_REMATCH[1]}" >&2; erros=1
     fi
+    # HTTP só na borda (api, ponte) e nas integrações.
+    case "$nome" in
+        internal/api|internal/ponte|internal/provedor|internal/provedor/falso|internal/job|internal/telemetria|cmd/*|painel|testes/*) continue ;;
+    esac
+    if [[ " $importados " == *" net/http "* ]]; then echo "$nome não pode usar net/http" >&2; erros=1; fi
 done < <(go list -f '{{.ImportPath}} {{join .Imports " "}}' ./...)
 [[ $erros -eq 0 ]] && echo "fronteiras respeitadas"
 exit $erros
