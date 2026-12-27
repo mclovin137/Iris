@@ -5,14 +5,22 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mclovin137/Iris/internal/banco"
 	"github.com/mclovin137/Iris/internal/banco/bancoteste"
 	"github.com/mclovin137/Iris/internal/job"
 )
 
+// comJobs liga as rotas de job ao banco, sem trabalhador.
+func (a *amb) comJobs(pg *banco.Postgres) {
+	a.servidor.CriarJob = &job.CriarJobActor{DAO: pg.Jobs, Vigia: a.servidor.Servico.Vigia}
+	a.servidor.VerJob = &job.VerJobActor{DAO: pg.Jobs, Resultados: job.NovosResultados()}
+	a.servidor.Consultas.Jobs = pg.Jobs
+}
+
 func TestJobsPelaAPI(t *testing.T) {
 	pg := bancoteste.Novo(t)
 	a := montar(t, p("suporte", "bom", ""), p("revisao", "fora", "reserva: {tipo: job}"), p("relatorio", "bom", "somente_job: true"))
-	a.servidor.Jobs = &job.Trabalhadores{Fila: &job.Fila{DB: pg.DB}}
+	a.comJobs(pg)
 	if r, c := a.conversar("relatorio", "oi", false); r.StatusCode != 400 || !strings.Contains(c, "somente_job") {
 		t.Fatal(r.StatusCode, c)
 	}

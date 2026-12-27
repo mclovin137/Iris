@@ -16,16 +16,17 @@ import (
 // Limites do corpo. O de job é menor porque fica no banco enquanto espera.
 const (
 	maxCorpo    = 4 << 20
-	maxCorpoJob = 1 << 20
+	maxCorpoJob = job.MaxEntrada
 	maxPequeno  = 4 << 10
 )
 
-// Servidor reúne o que as rotas usam. Jobs é nil sem banco.
+// Servidor reúne o que as rotas usam. CriarJob e VerJob são nil sem banco.
 type Servidor struct {
 	Servico   *proxy.Servico
 	Porteiro  *acesso.Porteiro
 	Repo      banco.Repositorio
-	Jobs      *job.Trabalhadores
+	CriarJob  *job.CriarJobActor
+	VerJob    *job.VerJobActor
 	Consultas *consulta.Consultas
 	Metricas  *telemetria.Metricas
 	MCP       http.Handler

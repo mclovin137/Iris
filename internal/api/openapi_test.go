@@ -14,7 +14,6 @@ import (
 	"github.com/mclovin137/Iris/internal/api"
 	"github.com/mclovin137/Iris/internal/banco/bancoteste"
 	"github.com/mclovin137/Iris/internal/consulta"
-	"github.com/mclovin137/Iris/internal/job"
 )
 
 // O contrato é gerado dos DTOs. Para regravar: go test ./internal/api -run TestOpenAPI -atualizar
@@ -158,8 +157,7 @@ func TestRespostasSeguemOOpenAPI(t *testing.T) {
 	pg := bancoteste.Novo(t)
 	a := montar(t, p("suporte", "bom", "cotas: {padrao: {tokens_mes: 90000}}\ncanario: {modelo: lento, porcento: 5}"),
 		p("classificacao", "fora", "cache: {validade: 1m}\nreserva:\n  tipo: palavras_chave\n  texto: outros\n  regras:\n    - {contem: [cobrança], resposta: financeiro}"))
-	fila := &job.Fila{DB: pg.DB}
-	a.servidor.Jobs, a.servidor.Consultas.Jobs = &job.Trabalhadores{Fila: fila}, fila
+	a.comJobs(pg)
 	a.conversar("suporte", "oi", false)
 	a.conversar("classificacao", "oi", false)
 	a.ultima(2)

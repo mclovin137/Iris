@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/mclovin137/Iris/internal/acesso"
+	"github.com/mclovin137/Iris/internal/job"
 	"github.com/mclovin137/Iris/internal/proxy"
 )
 
@@ -45,6 +46,23 @@ func traduzir(w http.ResponseWriter, id string, err error) {
 		falhar(w, 429, "limite_de_pedidos", err.Error())
 	case errors.Is(err, acesso.ErrTokens):
 		falhar(w, 429, "limite_de_tokens", err.Error())
+	case errors.Is(err, job.ErrTentativas):
+		falhar(w, 400, "max_tentativas_invalido", err.Error())
+	case errors.Is(err, job.ErrEsquema):
+		falhar(w, 400, "esquema_invalido", err.Error())
+	case errors.Is(err, job.ErrIdempotencia):
+		falhar(w, 400, "idempotencia_invalida", err.Error())
+	case errors.Is(err, job.ErrEntrada):
+		falhar(w, 400, "caractere_invalido", err.Error())
+	case errors.Is(err, job.ErrAusente):
+		falhar(w, 404, "job_nao_encontrado", err.Error())
+	case errors.Is(err, job.ErrConflito):
+		falhar(w, 409, "idempotencia_em_conflito", err.Error())
+	case errors.Is(err, job.ErrGrande):
+		falhar(w, 413, "corpo_grande", err.Error())
+	case errors.Is(err, job.ErrLotado):
+		w.Header().Set("Retry-After", "60")
+		falhar(w, 429, "jobs_demais", err.Error())
 	case errors.Is(err, proxy.ErrSemModelo):
 		falhar(w, 503, "sem_modelo", "nenhum modelo respondeu no prazo")
 	case errors.Is(err, proxy.ErrCliente):

@@ -62,7 +62,7 @@ func TestEsquemaCaroERecusado(t *testing.T) {
 
 func TestTetoDeJobsPorCliente(t *testing.T) {
 	b := bancoteste.Novo(t)
-	f := &job.Fila{DB: b.DB}
+	f := novaFila(b)
 	var aceitos, lotados atomic.Int32
 	var wg sync.WaitGroup
 	for w := range 8 {

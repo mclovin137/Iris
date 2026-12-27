@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/mclovin137/Iris/internal/banco/bancoteste"
-	"github.com/mclovin137/Iris/internal/job"
 )
 
 // Regressões do parecer de segurança de 24/12/2026.
@@ -90,7 +89,7 @@ func TestCorposGrandesTemTeto(t *testing.T) {
 func TestEntradaRuimNaoVira503(t *testing.T) {
 	pg := bancoteste.Novo(t)
 	a := montar(t, p("suporte", "bom", ""))
-	a.servidor.Jobs = &job.Trabalhadores{Fila: &job.Fila{DB: pg.DB}}
+	a.comJobs(pg)
 	for texto, status := range map[string]int{`o\u0000i`: 400, `\ud800`: 400, `\\u0000`: 202} {
 		if r := a.pedir(t.Context(), "horatio", "POST", "/api/v1/jobs", `{"pedido":`+strings.Replace(msg("suporte", "oi", false), "oi", texto, 1)+`}`); r.StatusCode != status {
 			t.Error(texto, r.StatusCode)

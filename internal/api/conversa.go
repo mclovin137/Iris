@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/mclovin137/Iris/internal/job"
 	"github.com/mclovin137/Iris/internal/proxy"
 )
 
@@ -91,7 +92,7 @@ func (s *Servidor) conversa(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if res.Job {
-		s.enfileirar(w, r, p.Perfil, b, nil, r.Header.Get("Idempotency-Key"), 20, res.ID)
+		s.enfileirar(w, r, job.Solicitacao{Pedido: b, MaxTentativas: 20}, res.ID)
 	}
 }
 

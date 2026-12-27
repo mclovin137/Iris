@@ -32,6 +32,14 @@ func novo(idem string) job.Novo {
 	return job.Novo{Cliente: "ariel", Perfil: "relatorio", Idempotencia: idem, Entrada: b, MaxTentativas: 3}
 }
 
+// fila junta a criação, que é caso de uso, com as transições do DAO.
+type fila struct {
+	*banco.JobDAO
+	*job.CriarJobActor
+}
+
+func novaFila(b *banco.Postgres) fila { return fila{b.Jobs, &job.CriarJobActor{DAO: b.Jobs}} }
+
 func vencer(t *testing.T, b *banco.Postgres) {
 	t.Helper()
 	if _, err := b.DB.Exec(t.Context(), `UPDATE job SET vence_em = now() - interval '1 second' WHERE situacao = 'executando'`); err != nil {
@@ -42,7 +50,7 @@ func vencer(t *testing.T, b *banco.Postgres) {
 // O defeito do caderno: worker que morre na última tentativa deixava o job "executando" para sempre.
 func TestMorteNaUltimaTentativaEncerra(t *testing.T) {
 	b := bancoteste.Novo(t)
-	f := &job.Fila{DB: b.DB}
+	f := novaFila(b)
 	id, _, err := f.Criar(t.Context(), novo(""))
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +84,7 @@ func TestMorteNaUltimaTentativaEncerra(t *testing.T) {
 // O outro defeito: worker atrasado gravava por cima de quem assumiu depois.
 func TestAtrasadoNaoGrava(t *testing.T) {
 	b := bancoteste.Novo(t)
-	f := &job.Fila{DB: b.DB}
+	f := novaFila(b)
 	id, _, _ := f.Criar(t.Context(), novo(""))
 	velho, _ := f.Assumir(t.Context(), time.Minute, nil)
 	vencer(t, b)
@@ -106,7 +114,7 @@ func TestAtrasadoNaoGrava(t *testing.T) {
 
 func TestIdempotencia(t *testing.T) {
 	b := bancoteste.Novo(t)
-	f := &job.Fila{DB: b.DB}
+	f := novaFila(b)
 	var mu sync.Mutex
 	ids := map[string]bool{}
 	var wg sync.WaitGroup
@@ -148,7 +156,9 @@ func semTexto(t *testing.T, b *banco.Postgres) {
 
 type amb struct {
 	b     *banco.Postgres
-	f     *job.Fila
+	f     fila
+	e     *job.Entregador
+	ver   *job.VerJobActor
 	t     *job.Trabalhadores
 	falso *falso.Servidor
 	sv    *proxy.Servico
@@ -176,17 +186,20 @@ perfis:
 		t.Fatal(err)
 	}
 	v := perfil.Fixo(cfg)
-	a.f = &job.Fila{DB: a.b.DB}
+	a.f = novaFila(a.b)
 	a.sv = &proxy.Servico{Vigia: v, Precos: &custo.Tabela{}, Gravador: a.b, Cotas: acesso.NovasCotas(a.b),
 		Executor: &proxy.Executor{Provedores: provedor.NovosClientes(), Disjuntores: resiliencia.NovosDisjuntores(1000, time.Second), Filas: resiliencia.NovasFilas(500)}}
 	_, h := acesso.NovaChave()
 	if err := a.b.CriarCliente(t.Context(), acesso.Cliente{Nome: "ariel", Tipo: acesso.Produto, Perfis: cfg.Nomes(), Webhook: webhook}, h); err != nil {
 		t.Fatal(err)
 	}
-	e := job.NovoEntregador([]byte(strings.Repeat("s", 32)), func() []string { return cfg.HostsWebhook }, true)
-	e.Esperas = []time.Duration{time.Millisecond, time.Millisecond}
-	a.t = &job.Trabalhadores{Fila: a.f, Servico: a.sv, Clientes: a.b, Entregador: e, Vigia: v, N: 4, Posse: time.Second,
-		Intervalo: 5 * time.Millisecond, Recuo: func(int) time.Duration { return time.Millisecond }}
+	a.e = job.NovoEntregador([]byte(strings.Repeat("s", 32)), func() []string { return cfg.HostsWebhook }, true)
+	a.e.Esperas = []time.Duration{time.Millisecond, time.Millisecond}
+	resultados := job.NovosResultados()
+	a.ver = &job.VerJobActor{DAO: a.b.Jobs, Resultados: resultados}
+	a.t = &job.Trabalhadores{Fila: a.b.Jobs, Vigia: v, N: 4, Intervalo: 5 * time.Millisecond,
+		ProcessarJobActor: &job.ProcessarJobActor{DAO: a.b.Jobs, Servico: a.sv, Clientes: a.b, Entregador: a.e, Resultados: resultados,
+			Posse: time.Second, Recuo: func(int) time.Duration { return time.Millisecond }}}
 	return a
 }
 
@@ -201,7 +214,7 @@ func (a *amb) iniciar(t *testing.T) {
 func (a *amb) esperar(t *testing.T, id string) job.Situacao {
 	t.Helper()
 	for range 2000 {
-		if s, err := a.t.Ver(t.Context(), "ariel", id); err == nil && s.TerminadoEm != nil {
+		if s, err := a.ver.Executar(t.Context(), "ariel", id); err == nil && s.TerminadoEm != nil {
 			return s
 		}
 		time.Sleep(5 * time.Millisecond)
@@ -245,7 +258,7 @@ func TestJobComEsquemaEWebhookAssinado(t *testing.T) {
 	defer mu.Unlock()
 	var hora int64
 	_, _ = fmt.Sscanf(assinatura, "t=%d,", &hora)
-	if len(corpos) != 1 || job.Assinar(a.t.Entregador.SegredoDe("ariel"), hora, []byte(corpos[0])) != assinatura || !strings.Contains(corpos[0], `"resultado_json":{"total":3}`) {
+	if len(corpos) != 1 || job.Assinar(a.e.SegredoDe("ariel"), hora, []byte(corpos[0])) != assinatura || !strings.Contains(corpos[0], `"resultado_json":{"total":3}`) {
 		t.Fatal(corpos, assinatura)
 	}
 	a.b.Esvaziar(t.Context())

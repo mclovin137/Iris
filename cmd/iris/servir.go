@@ -94,23 +94,26 @@ func servir(ctx context.Context, amb ambiente) error {
 	consultas := &consulta.Consultas{Vigia: vigia, Disjuntores: disj, Filas: filas, Precos: precos, Usos: repo, Nomes: nomes}
 	metricas.Medidores = func(w io.Writer) { medidores(w, vigia, disj, filas, repo) }
 
-	var jobs *job.Trabalhadores
+	var criarJob *job.CriarJobActor
+	var verJob *job.VerJobActor
 	if pg != nil {
 		if err := conferirSegredo(ctx, amb, repo); err != nil {
 			pararFundo()
 			return err
 		}
-		fila := &job.Fila{DB: pg.DB}
-		consultas.Jobs = fila
-		jobs = &job.Trabalhadores{Fila: fila, Servico: servico, Clientes: repo, Vigia: vigia, N: amb.Trabalhadores,
-			Posse: time.Minute, Intervalo: 500 * time.Millisecond, Recuo: job.RecuoPadrao, EsperaCota: 15 * time.Second,
-			Entregador: job.NovoEntregador([]byte(amb.SegredoWebhook), func() []string { return vigia.Atual().HostsWebhook }, amb.WebhookInterno)}
+		consultas.Jobs = pg.Jobs
+		resultados := job.NovosResultados()
+		criarJob, verJob = &job.CriarJobActor{DAO: pg.Jobs, Vigia: vigia}, &job.VerJobActor{DAO: pg.Jobs, Resultados: resultados}
+		jobs := &job.Trabalhadores{Fila: pg.Jobs, Vigia: vigia, N: amb.Trabalhadores, Intervalo: 500 * time.Millisecond,
+			ProcessarJobActor: &job.ProcessarJobActor{DAO: pg.Jobs, Servico: servico, Clientes: repo, Resultados: resultados,
+				Posse: time.Minute, Recuo: job.RecuoPadrao, EsperaCota: 15 * time.Second,
+				Entregador: job.NovoEntregador([]byte(amb.SegredoWebhook), func() []string { return vigia.Atual().HostsWebhook }, amb.WebhookInterno)}}
 		tarefas.Go(func() { jobs.Rodar(ctx) })
 	}
 	tarefas.Go(func() { vigia.Vigiar(fundo, 2*time.Second) })
 	tarefas.Go(func() { diaria(fundo, vigia, nomes, provedores, repo) })
 
-	s := &api.Servidor{Servico: servico, Porteiro: acesso.NovoPorteiro(repo), Repo: repo, Jobs: jobs, Consultas: consultas,
+	s := &api.Servidor{Servico: servico, Porteiro: acesso.NovoPorteiro(repo), Repo: repo, CriarJob: criarJob, VerJob: verJob, Consultas: consultas,
 		Metricas: metricas, MCP: ponte.Handler(ponte.Servidor(consultas, versao)), Painel: painel.Handler(), OrigemPainel: amb.OrigemPainel}
 	slog.Info("Íris no ar", "endereco", amb.Endereco, "versao_config", vigia.Atual().Hash, "banco", pg != nil)
 	err = escutar(ctx, &http.Server{Addr: amb.Endereco, Handler: s.Rotas(), ReadHeaderTimeout: 5 * time.Second,
