@@ -69,6 +69,8 @@ npx wrangler deploy -c implantacao/painel/wrangler.jsonc
 
 Depois, ponha o endereço do painel em `IRIS_ORIGEM_PAINEL` e reinicie.
 
+Ao atualizar, publique primeiro o servidor e só depois o painel: ele chama `/api/v1`, e um servidor antigo responde 404.
+
 ## Quando algo dá errado
 
 | Sinal | Causa provável |
